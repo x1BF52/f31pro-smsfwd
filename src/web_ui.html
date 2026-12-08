@@ -1,0 +1,1083 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>F31 Pro 短信转发机</title>
+<style>
+:root{
+  --bg:#f1f5f9;--card:#ffffff;--card2:#f8fafc;--pri:#2563eb;--pri-bg:#eff6ff;
+  --ok:#16a34a;--ok-bg:#f0fdf4;--warn:#d97706;--warn-bg:#fffbeb;
+  --err:#dc2626;--err-bg:#fef2f2;--txt:#0f172a;--mut:#64748b;--bd:#e2e8f0;
+  --sh:0 1px 2px rgba(15,23,42,.05);--rad:12px
+}
+@media(prefers-color-scheme:dark){
+  :root{
+    --bg:#0b1120;--card:#111827;--card2:#1e293b;--pri:#3b82f6;--pri-bg:#172554;
+    --ok:#22c55e;--ok-bg:#052e16;--warn:#f59e0b;--warn-bg:#451a03;
+    --err:#ef4444;--err-bg:#450a0a;--txt:#f1f5f9;--mut:#94a3b8;--bd:#1f2937;
+    --sh:0 1px 3px rgba(0,0,0,.35)
+  }
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;padding-bottom:76px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'PingFang SC','Microsoft YaHei',sans-serif;background:var(--bg);color:var(--txt);font-size:14px;line-height:1.45}
+.wrap{max-width:880px;margin:0 auto;padding:14px}
+.top{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:14px}
+.brand{display:flex;align-items:center;gap:9px;min-width:0}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--mut);flex-shrink:0;transition:.2s}
+.dot.on{background:var(--ok);box-shadow:0 0 0 3px color-mix(in srgb,var(--ok) 22%,transparent)}
+.dot.off{background:var(--err)}
+.top h1{margin:0;font-size:17px;font-weight:700;letter-spacing:-.2px;white-space:nowrap}
+.pill{display:inline-flex;align-items:center;gap:4px;font-size:11px;padding:2px 8px;border-radius:99px;background:var(--pri-bg);color:var(--pri);font-weight:600;white-space:nowrap}
+.pill.ok{background:var(--ok-bg);color:var(--ok)}
+.pill.err{background:var(--err-bg);color:var(--err)}
+.pill.warn{background:var(--warn-bg);color:var(--warn)}
+.pill.mut{background:var(--card2);color:var(--mut);border:1px solid var(--bd)}
+.top-acts{display:flex;gap:6px;align-items:center}
+
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:14px}
+@media(max-width:720px){.grid{grid-template-columns:repeat(2,1fr)}}
+.stat{background:var(--card);border:1px solid var(--bd);border-radius:var(--rad);padding:11px 13px;box-shadow:var(--sh);min-width:0}
+.stat .k{font-size:11.5px;color:var(--mut);display:flex;align-items:center;justify-content:space-between;gap:4px}
+.stat .v{font-size:14px;font-weight:700;margin-top:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stat .sub{font-size:11.5px;color:var(--mut);margin-top:3px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+
+.sig{display:inline-flex;align-items:flex-end;gap:2px;height:12px}
+.sig i{width:3px;border-radius:1px;background:var(--bd);display:block}
+.sig i.on{background:var(--ok)}
+.sig.mid i.on{background:var(--warn)}
+.sig.low i.on{background:var(--err)}
+
+.tabs{display:flex;gap:6px;margin-bottom:12px;background:var(--card);padding:4px;border-radius:var(--rad);border:1px solid var(--bd);overflow-x:auto}
+.tab{flex:1;min-width:86px;text-align:center;padding:8px 10px;border-radius:8px;cursor:pointer;font-weight:600;font-size:13px;color:var(--mut);transition:.15s;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:6px;user-select:none}
+.tab:hover{color:var(--txt);background:var(--card2)}
+.tab.on{background:var(--pri);color:#fff}
+.tab .cnt{font-size:11px;padding:0 6px;border-radius:99px;background:rgba(128,128,128,.18);font-weight:700}
+.tab.on .cnt{background:rgba(255,255,255,.24);color:#fff}
+
+.pane{display:none}.pane.on{display:block}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:var(--rad);padding:14px;margin-bottom:12px;box-shadow:var(--sh)}
+.card h3{margin:0 0 10px;font-size:14.5px;font-weight:700;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.mb{margin-bottom:10px}
+.g2{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px}
+.fld{margin-bottom:10px}
+.fld label{display:block;font-size:12px;color:var(--mut);margin-bottom:4px;font-weight:500}
+input[type=text],input[type=password],input[type=number],input[type=search],select,textarea{
+  width:100%;padding:8px 10px;border:1px solid var(--bd);border-radius:8px;
+  font-size:13.5px;font-family:inherit;background:var(--card);color:var(--txt);
+  outline:none;transition:border-color .15s,box-shadow .15s
+}
+input:focus,select:focus,textarea:focus{border-color:var(--pri);box-shadow:0 0 0 3px color-mix(in srgb,var(--pri) 15%,transparent)}
+textarea{min-height:74px;resize:vertical}
+
+.pw-wrap{position:relative;display:flex;align-items:center}
+.pw-wrap input{padding-right:38px}
+.pw-eye{position:absolute;right:4px;border:none;background:transparent;color:var(--mut);cursor:pointer;padding:4px 7px;border-radius:6px;font-size:12px;line-height:1}
+.pw-eye:hover{color:var(--txt);background:var(--card2)}
+
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:5px;padding:7px 13px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--txt);cursor:pointer;font-size:13px;font-weight:600;transition:.15s;white-space:nowrap;text-decoration:none;user-select:none}
+.btn:hover:not(:disabled){background:var(--card2);border-color:color-mix(in srgb,var(--mut) 45%,var(--bd))}
+.btn:active:not(:disabled){transform:translateY(1px)}
+.btn:disabled{opacity:.55;cursor:not-allowed}
+.btn.pri{background:var(--pri);color:#fff;border-color:var(--pri)}
+.btn.pri:hover:not(:disabled){filter:brightness(1.06)}
+.btn.ok{background:var(--ok);color:#fff;border-color:var(--ok)}
+.btn.err{background:var(--err);color:#fff;border-color:var(--err)}
+.btn.ghost-err{color:var(--err);border-color:color-mix(in srgb,var(--err) 35%,var(--bd));background:transparent}
+.btn.ghost-err:hover:not(:disabled){background:var(--err-bg)}
+.btn.sm{padding:5px 10px;font-size:12px;border-radius:7px}
+.btn.xs{padding:3px 8px;font-size:11.5px;border-radius:6px}
+.chip{padding:4px 9px;border-radius:99px;border:1px solid var(--bd);background:var(--card2);color:var(--txt);cursor:pointer;font-size:12px;font-weight:500;transition:.15s}
+.chip:hover{border-color:var(--pri);color:var(--pri)}
+.chip.on{background:var(--pri-bg);border-color:var(--pri);color:var(--pri);font-weight:600}
+
+/* Toggle Switch */
+.sw{position:relative;display:inline-block;width:38px;height:22px;flex-shrink:0;cursor:pointer}
+.sw input{opacity:0;width:0;height:0;position:absolute}
+.sw span{position:absolute;inset:0;background:var(--bd);border-radius:99px;transition:.2s}
+.sw span:before{content:'';position:absolute;height:16px;width:16px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.2s;box-shadow:0 1px 2px rgba(0,0,0,.2)}
+.sw input:checked+span{background:var(--pri)}
+.sw input:checked+span:before{transform:translateX(16px)}
+
+.opt-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--bd)}
+.opt-row:last-of-type{border-bottom:none}
+.opt-t{font-weight:600;font-size:13.5px}
+.opt-d{font-size:12px;color:var(--mut);margin-top:2px}
+
+/* Inbox */
+.search-wrap{position:relative;flex:1;min-width:180px}
+.search-wrap input{padding-right:28px}
+.search-clr{position:absolute;right:6px;top:50%;transform:translateY(-50%);border:none;background:none;color:var(--mut);cursor:pointer;font-size:15px;display:none;padding:2px 5px}
+.sms{border:1px solid var(--bd);border-radius:10px;padding:12px 13px;margin-bottom:9px;background:var(--card2);transition:border-color .15s}
+.sms:hover{border-color:color-mix(in srgb,var(--pri) 35%,var(--bd))}
+.sms-h{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:7px}
+.sms-s{font-weight:700;font-size:14.5px;color:var(--txt)}
+.sms-t{font-size:12px;color:var(--mut)}
+.sms-b{white-space:pre-wrap;word-break:break-word;line-height:1.58;margin-bottom:9px;font-size:13.8px}
+.sms-f{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;padding-top:8px;border-top:1px dashed var(--bd)}
+.code-btn{display:inline-flex;align-items:center;gap:6px;background:var(--warn-bg);color:var(--warn);border:1px solid color-mix(in srgb,var(--warn) 35%,transparent);padding:3px 10px;border-radius:7px;font-weight:700;font-size:12.5px;cursor:pointer;transition:.15s}
+.code-btn:hover{filter:brightness(.97)}
+.code-btn.copied{background:var(--ok-bg);color:var(--ok);border-color:var(--ok)}
+.empty{text-align:center;color:var(--mut);padding:34px 12px;font-size:13.5px}
+
+/* Accordion Channel Cards */
+.ch{border:1px solid var(--bd);border-radius:10px;margin-bottom:9px;background:var(--card);overflow:hidden;transition:border-color .15s}
+.ch.enabled{border-color:color-mix(in srgb,var(--pri) 45%,var(--bd))}
+.ch-h{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 13px;cursor:pointer;user-select:none;background:var(--card)}
+.ch-h:hover{background:var(--card2)}
+.ch-l{display:flex;align-items:center;gap:9px;min-width:0;flex:1}
+.ch-arr{font-size:11px;color:var(--mut);transition:transform .18s;width:14px;text-align:center;flex-shrink:0}
+.ch.open .ch-arr{transform:rotate(90deg)}
+.ch-meta{min-width:0}
+.ch-name{font-weight:700;font-size:13.8px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.ch-sub{font-size:11.5px;color:var(--mut);margin-top:1px}
+.ch-r{display:flex;align-items:center;gap:8px;flex-shrink:0}
+.ch-body{display:none;padding:12px 13px;border-top:1px solid var(--bd);background:var(--card2)}
+.ch.open .ch-body{display:block}
+.ch-res{display:none;margin-top:8px;padding:8px 10px;border-radius:8px;font-size:12.5px;align-items:center;justify-content:space-between;gap:8px;word-break:break-all}
+.ch-res.ok{display:flex;background:var(--ok-bg);color:var(--ok);border:1px solid color-mix(in srgb,var(--ok) 30%,transparent)}
+.ch-res.err{display:flex;background:var(--err-bg);color:var(--err);border:1px solid color-mix(in srgb,var(--err) 30%,transparent)}
+
+/* WiFi scan list */
+.wlist{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:7px;margin-top:8px}
+.witem{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border:1px solid var(--bd);border-radius:8px;background:var(--card2);cursor:pointer;font-size:13px;transition:.15s}
+.witem:hover,.witem.sel{border-color:var(--pri);background:var(--pri-bg)}
+.witem .wn{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+.danger-box{border:1px dashed color-mix(in srgb,var(--err) 50%,var(--bd));border-radius:10px;padding:12px 14px;background:var(--err-bg);display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
+pre{background:#0f172a;color:#e2e8f0;padding:11px;border-radius:9px;overflow:auto;max-height:360px;font-size:12px;line-height:1.5;margin:0;font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
+
+/* Sticky Save Bar */
+.savebar{position:fixed;left:50%;bottom:14px;transform:translate(-50%,110px);width:min(852px,calc(100% - 24px));background:var(--card);border:1px solid var(--pri);border-radius:12px;padding:10px 14px;box-shadow:0 10px 28px rgba(15,23,42,.22);display:flex;align-items:center;justify-content:space-between;gap:10px;z-index:80;transition:transform .22s ease}
+.savebar.show{transform:translate(-50%,0)}
+.savebar-txt{font-size:13px;font-weight:600;display:flex;align-items:center;gap:7px}
+
+/* Toast */
+.toast{position:fixed;top:16px;left:50%;transform:translateX(-50%);background:#0f172a;color:#fff;padding:9px 16px;border-radius:9px;font-size:13px;font-weight:500;box-shadow:0 8px 20px rgba(0,0,0,.22);display:none;z-index:120;max-width:92%;text-align:center}
+
+/* Auth Modal */
+.mask{position:fixed;inset:0;background:rgba(15,23,42,.6);backdrop-filter:blur(4px);display:none;align-items:center;justify-content:center;padding:16px;z-index:150}
+.mask.show{display:flex}
+.modal{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:22px;width:min(360px,100%);box-shadow:0 20px 45px rgba(0,0,0,.28)}
+.modal h2{margin:0 0 6px;font-size:17px}
+.modal p{margin:0 0 14px;font-size:12.5px;color:var(--mut)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <div class="brand">
+      <span class="dot" id="s_dot"></span>
+      <h1>F31 Pro 短信转发机</h1>
+      <span class="pill" id="b_dev">F31Pro</span>
+    </div>
+    <div class="top-acts">
+      <button class="btn sm" id="btnRef" onclick="loadStatus(this)">刷新</button>
+      <a class="btn sm" id="lnk80" target="_blank" rel="noopener noreferrer">原厂后台 ↗</a>
+      <button class="btn sm" id="btnLock" style="display:none" onclick="doLogout()">锁定</button>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="stat">
+      <div class="k">本机号码 <span class="pill mut" id="s_op_tag">-</span></div>
+      <div class="v" id="s_phone">加载中...</div>
+      <div class="sub" id="s_op_sub">-</div>
+    </div>
+    <div class="stat">
+      <div class="k">蜂窝信号 <span class="sig" id="s_bars"><i style="height:4px"></i><i style="height:7px"></i><i style="height:10px"></i><i style="height:12px"></i></span></div>
+      <div class="v" id="s_rsrp">-</div>
+      <div class="sub" id="s_reg">-</div>
+    </div>
+    <div class="stat">
+      <div class="k">WiFi 客户端 <span class="pill mut" id="s_ap_tag">-</span></div>
+      <div class="v" id="s_wifi">-</div>
+      <div class="sub" id="s_ip">-</div>
+    </div>
+    <div class="stat">
+      <div class="k">设备运行 <span class="pill warn" id="s_retry_tag" style="display:none"></span></div>
+      <div class="v" id="s_time">-</div>
+      <div class="sub" id="s_mem">-</div>
+    </div>
+  </div>
+
+  <div class="tabs">
+    <div class="tab on" onclick="sw(0)">收件箱 <span class="cnt" id="t_sms">0</span></div>
+    <div class="tab" onclick="sw(1)">推送渠道 <span class="cnt" id="t_ch">0</span></div>
+    <div class="tab" onclick="sw(2)">网络与系统</div>
+    <div class="tab" onclick="sw(3)">调试与日志</div>
+  </div>
+
+  <!-- TAB 0: INBOX -->
+  <div class="pane on" id="p0">
+    <div class="card">
+      <div class="row mb">
+        <div class="search-wrap">
+          <input id="smsQ" type="search" placeholder="搜索发件人、内容或验证码..." oninput="renderSms()">
+          <button class="search-clr" id="smsQClr" onclick="$('smsQ').value='';renderSms()">×</button>
+        </div>
+        <button class="chip" id="btnOtpOnly" onclick="toggleOtpOnly()">仅验证码</button>
+        <button class="btn pri sm" onclick="checkNow(this)">检查新短信</button>
+        <button class="btn sm" onclick="toggleSendBox()">发短信</button>
+        <button class="btn sm ghost-err" id="btnClrAll" onclick="confirmAction(this,'再点确认清空',()=>delSms(0))">清空</button>
+      </div>
+
+      <div id="sendBox" style="display:none;border-top:1px solid var(--bd);padding-top:12px;margin-bottom:12px">
+        <div class="g2">
+          <div class="fld"><label>收件人号码（如 10010 或 +852...）</label><input id="toNum" type="text" placeholder="输入手机号或服务号"></div>
+          <div class="fld"><label>短信内容 <span id="toCnt" style="float:right;color:var(--mut)">0 字</span></label>
+            <textarea id="toTxt" style="min-height:42px" placeholder="输入短信内容，Ctrl+Enter 发送" oninput="$('toCnt').textContent=this.value.length+' 字'" onkeydown="if(event.ctrlKey&&event.key==='Enter')sendSms($('btnDoSend'))"></textarea>
+          </div>
+        </div>
+        <div class="row" style="justify-content:flex-end">
+          <button class="btn sm" onclick="toggleSendBox(false)">收起</button>
+          <button class="btn ok sm" id="btnDoSend" onclick="sendSms(this)">发送短信</button>
+        </div>
+      </div>
+
+      <div id="smsList"><div class="empty">加载中...</div></div>
+    </div>
+  </div>
+
+  <!-- TAB 1: PUSH CHANNELS -->
+  <div class="pane" id="p1">
+    <div class="card">
+      <div class="row mb" style="justify-content:space-between">
+        <div style="font-size:13px;color:var(--mut)">已启用 <b id="chEnabledTxt" style="color:var(--txt)">0</b> 个渠道 · 点击标题展开配置，拨动开关即启停</div>
+        <div class="row" style="gap:6px">
+          <button class="btn sm" onclick="toggleAllCh()">全部展开/收起</button>
+          <button class="btn ok sm" onclick="testPush('',this)">测试全部已启用</button>
+        </div>
+      </div>
+
+      <!-- QQ Official Bot -->
+      <div class="ch" data-ch="qqbot">
+        <div class="ch-h" onclick="toggleCh(this)">
+          <div class="ch-l"><span class="ch-arr">▶</span><div class="ch-meta">
+            <div class="ch-name">QQ 官方机器人 <span class="pill">推荐 · 扫码绑定</span></div>
+            <div class="ch-sub">q.qq.com 个人可建 5 个 · 自动防 40054005 链接拦截</div>
+          </div></div>
+          <div class="ch-r" onclick="event.stopPropagation()">
+            <button class="btn xs" onclick="testPush('qqbot',this)">测试</button>
+            <label class="sw"><input type="checkbox" id="c_qq_enabled" onchange="onChToggle(this)"><span></span></label>
+          </div>
+        </div>
+        <div class="ch-body">
+          <div class="row mb" style="justify-content:space-between">
+            <button class="btn pri sm" id="btnQqQr" onclick="startQqQr()">一键手机 QQ 扫码绑定</button>
+            <label style="font-size:12.5px;display:flex;align-items:center;gap:5px;cursor:pointer"><input type="checkbox" id="c_qq_sandbox"> 使用沙箱环境</label>
+          </div>
+          <div id="qqQrBox" style="display:none;text-align:center;padding:12px;margin-bottom:10px;background:var(--card);border:1px dashed var(--pri);border-radius:10px">
+            <div id="qqQrSvg" style="display:inline-block;background:#fff;padding:8px;border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,.08)"></div>
+            <div id="qqQrMsg" style="font-size:12.5px;color:var(--mut);margin:8px 0"></div>
+            <div class="row" style="justify-content:center">
+              <a id="qqQrLink" target="_blank" rel="noopener noreferrer" class="btn sm">手机浏览器打开 ↗</a>
+              <button class="btn sm" onclick="startQqQr()">刷新二维码</button>
+              <button class="btn sm" onclick="stopQqQr()">取消</button>
+            </div>
+          </div>
+          <div class="g2">
+            <div class="fld"><label>AppID</label><input id="c_qq_app_id" type="text" placeholder="扫码自动填入"></div>
+            <div class="fld"><label>AppSecret</label><div class="pw-wrap"><input id="c_qq_app_secret" type="password" placeholder="扫码自动解密填入"><button type="button" class="pw-eye" onclick="togglePw(this)">显</button></div></div>
+            <div class="fld"><label>推送场景</label><select id="c_qq_scene"><option value="c2c">私聊 (c2c / user_openid)</option><option value="group">群聊 (group / group_openid)</option><option value="channel">频道子频道 (channel_id)</option><option value="dms">频道私信 (guild_id)</option></select></div>
+            <div class="fld"><label>目标 ID (openid / group_openid / channel_id)</label><input id="c_qq_target" type="text" placeholder="扫码自动填入 user_openid"></div>
+          </div>
+          <div class="ch-res" id="res_qqbot"></div>
+        </div>
+      </div>
+
+      <!-- SMTP -->
+      <div class="ch" data-ch="smtp">
+        <div class="ch-h" onclick="toggleCh(this)">
+          <div class="ch-l"><span class="ch-arr">▶</span><div class="ch-meta">
+            <div class="ch-name">SMTP 邮箱直发 <span class="pill ok">免中转</span></div>
+            <div class="ch-sub">原生 SMTPS 465 · 配合微信「QQ邮箱提醒」免费无限制</div>
+          </div></div>
+          <div class="ch-r" onclick="event.stopPropagation()">
+            <button class="btn xs" onclick="testPush('smtp',this)">测试</button>
+            <label class="sw"><input type="checkbox" id="c_smtp_enabled" onchange="onChToggle(this)"><span></span></label>
+          </div>
+        </div>
+        <div class="ch-body">
+          <div class="row mb" style="gap:6px">
+            <span style="font-size:12px;color:var(--mut)">快捷预设：</span>
+            <button type="button" class="chip" onclick="setSmtp('smtp.qq.com',465)">QQ 邮箱</button>
+            <button type="button" class="chip" onclick="setSmtp('smtp.163.com',465)">163 邮箱</button>
+            <button type="button" class="chip" onclick="setSmtp('smtp.gmail.com',465)">Gmail</button>
+          </div>
+          <div class="g2">
+            <div class="fld"><label>SMTP 服务器</label><input id="c_smtp_host" type="text" placeholder="smtp.qq.com"></div>
+            <div class="fld"><label>端口（465 SMTPS / 587 STARTTLS）</label><input id="c_smtp_port" type="number" placeholder="465"></div>
+            <div class="fld"><label>发件邮箱账号</label><input id="c_smtp_user" type="text" placeholder="xxx@qq.com"></div>
+            <div class="fld"><label>邮箱授权码（非登录密码）</label><div class="pw-wrap"><input id="c_smtp_pass" type="password"><button type="button" class="pw-eye" onclick="togglePw(this)">显</button></div></div>
+            <div class="fld"><label>收件邮箱（留空发给自己）</label><input id="c_smtp_to" type="text" placeholder="留空默认发给发件邮箱"></div>
+          </div>
+          <div class="ch-res" id="res_smtp"></div>
+        </div>
+      </div>
+
+      <!-- Bark -->
+      <div class="ch" data-ch="bark">
+        <div class="ch-h" onclick="toggleCh(this)">
+          <div class="ch-l"><span class="ch-arr">▶</span><div class="ch-meta">
+            <div class="ch-name">Bark (iOS)</div>
+            <div class="ch-sub">iOS 强提醒 · 自动提取验证码一键复制</div>
+          </div></div>
+          <div class="ch-r" onclick="event.stopPropagation()">
+            <button class="btn xs" onclick="testPush('bark',this)">测试</button>
+            <label class="sw"><input type="checkbox" id="c_bark_enabled" onchange="onChToggle(this)"><span></span></label>
+          </div>
+        </div>
+        <div class="ch-body">
+          <div class="fld"><label>Bark 推送地址</label><input id="c_bark_url" type="text" placeholder="https://api.day.app/你的Key"></div>
+          <div class="ch-res" id="res_bark"></div>
+        </div>
+      </div>
+
+      <!-- ntfy -->
+      <div class="ch" data-ch="ntfy">
+        <div class="ch-h" onclick="toggleCh(this)">
+          <div class="ch-l"><span class="ch-arr">▶</span><div class="ch-meta">
+            <div class="ch-name">ntfy</div>
+            <div class="ch-sub">全平台免注册免费推送 · 支持自建</div>
+          </div></div>
+          <div class="ch-r" onclick="event.stopPropagation()">
+            <button class="btn xs" onclick="testPush('ntfy',this)">测试</button>
+            <label class="sw"><input type="checkbox" id="c_ntfy_enabled" onchange="onChToggle(this)"><span></span></label>
+          </div>
+        </div>
+        <div class="ch-body">
+          <div class="g2">
+            <div class="fld">
+              <label>主题地址 <a href="javascript:void(0)" style="float:right;color:var(--pri);text-decoration:none" onclick="genNtfy()">生成随机私密主题</a></label>
+              <input id="c_ntfy_url" type="text" placeholder="https://ntfy.sh/你的随机暗号">
+            </div>
+            <div class="fld"><label>Access Token（公开 ntfy.sh 留空）</label><div class="pw-wrap"><input id="c_ntfy_token" type="password"><button type="button" class="pw-eye" onclick="togglePw(this)">显</button></div></div>
+          </div>
+          <div class="ch-res" id="res_ntfy"></div>
+        </div>
+      </div>
+
+      <!-- DingTalk -->
+      <div class="ch" data-ch="dingtalk">
+        <div class="ch-h" onclick="toggleCh(this)">
+          <div class="ch-l"><span class="ch-arr">▶</span><div class="ch-meta">
+            <div class="ch-name">钉钉群机器人</div>
+            <div class="ch-sub">支持自定义关键词或 HMAC-SHA256 加签</div>
+          </div></div>
+          <div class="ch-r" onclick="event.stopPropagation()">
+            <button class="btn xs" onclick="testPush('dingtalk',this)">测试</button>
+            <label class="sw"><input type="checkbox" id="c_dingtalk_enabled" onchange="onChToggle(this)"><span></span></label>
+          </div>
+        </div>
+        <div class="ch-body">
+          <div class="g2">
+            <div class="fld"><label>Webhook URL</label><input id="c_dingtalk_url" type="text"></div>
+            <div class="fld"><label>加签 Secret（SEC...，可选）</label><div class="pw-wrap"><input id="c_dingtalk_secret" type="password"><button type="button" class="pw-eye" onclick="togglePw(this)">显</button></div></div>
+          </div>
+          <div class="ch-res" id="res_dingtalk"></div>
+        </div>
+      </div>
+
+      <!-- WeCom -->
+      <div class="ch" data-ch="wecom">
+        <div class="ch-h" onclick="toggleCh(this)">
+          <div class="ch-l"><span class="ch-arr">▶</span><div class="ch-meta">
+            <div class="ch-name">企业微信群机器人</div>
+            <div class="ch-sub">Webhook 群消息直推</div>
+          </div></div>
+          <div class="ch-r" onclick="event.stopPropagation()">
+            <button class="btn xs" onclick="testPush('wecom',this)">测试</button>
+            <label class="sw"><input type="checkbox" id="c_wecom_enabled" onchange="onChToggle(this)"><span></span></label>
+          </div>
+        </div>
+        <div class="ch-body">
+          <div class="fld"><label>Webhook URL</label><input id="c_wecom_url" type="text"></div>
+          <div class="ch-res" id="res_wecom"></div>
+        </div>
+      </div>
+
+      <!-- Feishu -->
+      <div class="ch" data-ch="feishu">
+        <div class="ch-h" onclick="toggleCh(this)">
+          <div class="ch-l"><span class="ch-arr">▶</span><div class="ch-meta">
+            <div class="ch-name">飞书群机器人</div>
+            <div class="ch-sub">支持可选签名密钥校验</div>
+          </div></div>
+          <div class="ch-r" onclick="event.stopPropagation()">
+            <button class="btn xs" onclick="testPush('feishu',this)">测试</button>
+            <label class="sw"><input type="checkbox" id="c_feishu_enabled" onchange="onChToggle(this)"><span></span></label>
+          </div>
+        </div>
+        <div class="ch-body">
+          <div class="g2">
+            <div class="fld"><label>Webhook URL</label><input id="c_feishu_url" type="text"></div>
+            <div class="fld"><label>签名密钥（可选）</label><div class="pw-wrap"><input id="c_feishu_secret" type="password"><button type="button" class="pw-eye" onclick="togglePw(this)">显</button></div></div>
+          </div>
+          <div class="ch-res" id="res_feishu"></div>
+        </div>
+      </div>
+
+      <!-- Telegram -->
+      <div class="ch" data-ch="tg">
+        <div class="ch-h" onclick="toggleCh(this)">
+          <div class="ch-l"><span class="ch-arr">▶</span><div class="ch-meta">
+            <div class="ch-name">Telegram Bot</div>
+            <div class="ch-sub">支持自定义反代 API 地址</div>
+          </div></div>
+          <div class="ch-r" onclick="event.stopPropagation()">
+            <button class="btn xs" onclick="testPush('tg',this)">测试</button>
+            <label class="sw"><input type="checkbox" id="c_tg_enabled" onchange="onChToggle(this)"><span></span></label>
+          </div>
+        </div>
+        <div class="ch-body">
+          <div class="g2">
+            <div class="fld"><label>API 地址</label><input id="c_tg_api" type="text" placeholder="https://api.telegram.org"></div>
+            <div class="fld"><label>Bot Token</label><div class="pw-wrap"><input id="c_tg_token" type="password"><button type="button" class="pw-eye" onclick="togglePw(this)">显</button></div></div>
+            <div class="fld"><label>Chat ID</label><input id="c_tg_chat_id" type="text"></div>
+          </div>
+          <div class="ch-res" id="res_tg"></div>
+        </div>
+      </div>
+
+      <!-- PushPlus -->
+      <div class="ch" data-ch="pushplus">
+        <div class="ch-h" onclick="toggleCh(this)">
+          <div class="ch-l"><span class="ch-arr">▶</span><div class="ch-meta">
+            <div class="ch-name">PushPlus</div>
+            <div class="ch-sub">微信服务号推送</div>
+          </div></div>
+          <div class="ch-r" onclick="event.stopPropagation()">
+            <button class="btn xs" onclick="testPush('pushplus',this)">测试</button>
+            <label class="sw"><input type="checkbox" id="c_pushplus_enabled" onchange="onChToggle(this)"><span></span></label>
+          </div>
+        </div>
+        <div class="ch-body">
+          <div class="fld"><label>Token</label><div class="pw-wrap"><input id="c_pushplus_token" type="password"><button type="button" class="pw-eye" onclick="togglePw(this)">显</button></div></div>
+          <div class="ch-res" id="res_pushplus"></div>
+        </div>
+      </div>
+
+      <!-- Custom Webhook -->
+      <div class="ch" data-ch="webhook">
+        <div class="ch-h" onclick="toggleCh(this)">
+          <div class="ch-l"><span class="ch-arr">▶</span><div class="ch-meta">
+            <div class="ch-name">自定义 Webhook</div>
+            <div class="ch-sub">可接 NapCat / OneBot / Server酱 / 自建接口</div>
+          </div></div>
+          <div class="ch-r" onclick="event.stopPropagation()">
+            <button class="btn xs" onclick="testPush('webhook',this)">测试</button>
+            <label class="sw"><input type="checkbox" id="c_webhook_enabled" onchange="onChToggle(this)"><span></span></label>
+          </div>
+        </div>
+        <div class="ch-body">
+          <div class="g2">
+            <div class="fld"><label>请求 URL</label><input id="c_webhook_url" type="text" placeholder="https://example.com/hook"></div>
+            <div class="fld"><label>方法</label><select id="c_webhook_method"><option value="POST">POST (JSON)</option><option value="GET">GET</option></select></div>
+            <div class="fld"><label>额外请求头（如 Authorization: Bearer xxx）</label><input id="c_webhook_header" type="text"></div>
+          </div>
+          <div class="fld">
+            <label>POST Body 模板（点击插入变量）</label>
+            <div class="row mb" style="gap:5px">
+              <button type="button" class="chip" onclick="insVar('{{sender}}')">{{sender}}</button>
+              <button type="button" class="chip" onclick="insVar('{{code}}')">{{code}}</button>
+              <button type="button" class="chip" onclick="insVar('{{content}}')">{{content}}</button>
+              <button type="button" class="chip" onclick="insVar('{{time}}')">{{time}}</button>
+              <button type="button" class="chip" onclick="insVar('{{phone}}')">{{phone}}</button>
+            </div>
+            <textarea id="c_webhook_body"></textarea>
+          </div>
+          <div class="ch-res" id="res_webhook"></div>
+        </div>
+      </div>
+
+      <div class="ch-res" id="res_all"></div>
+    </div>
+  </div>
+
+  <!-- TAB 2: WIFI & SYSTEM -->
+  <div class="pane" id="p2">
+    <div class="card">
+      <h3>连接上级 WiFi (2.4G STA) <button class="btn sm" onclick="scanWifi(this)">扫描附近 WiFi</button></h3>
+      <div class="g2">
+        <div class="fld"><label>WiFi 名称 (SSID)</label><input id="c_wifi_ssid" type="text"></div>
+        <div class="fld"><label>WiFi 密码</label><div class="pw-wrap"><input id="c_wifi_psk" type="password"><button type="button" class="pw-eye" onclick="togglePw(this)">显</button></div></div>
+      </div>
+      <div id="scanRes"></div>
+    </div>
+
+    <div class="card">
+      <h3>基带与转发策略</h3>
+      <div class="g2">
+        <div class="fld"><label>设备标识名（推送标题前缀）</label><input id="c_device_name" type="text"></div>
+        <div class="fld"><label>短信轮询间隔（秒，建议 5）</label><input id="c_poll_interval" type="number" min="2" max="300"></div>
+      </div>
+      <div class="fld">
+        <label>锁定运营商 PLMN（留空自动选网）</label>
+        <div class="row mb" style="gap:6px">
+          <button type="button" class="chip" onclick="setPlmn('')">自动选网</button>
+          <button type="button" class="chip" onclick="setPlmn('46001')">中国联通 46001</button>
+          <button type="button" class="chip" onclick="setPlmn('46000')">中国移动 46000</button>
+          <button type="button" class="chip" onclick="setPlmn('46011')">中国电信 46011</button>
+        </div>
+        <input id="c_plmn_lock" type="text" placeholder="如 46001，留空为自动">
+      </div>
+      <div class="opt-row">
+        <div><div class="opt-t">开启自身 WiFi 热点 (AP)</div><div class="opt-d">关闭可显著降低发热、省内存并消除同频干扰延迟</div></div>
+        <label class="sw"><input type="checkbox" id="c_ap_enabled"><span></span></label>
+      </div>
+      <div class="opt-row">
+        <div><div class="opt-t">禁用 4G 移动数据路由</div><div class="opt-d">防止蜂窝 wan1 抢走上级 WiFi 的默认网关</div></div>
+        <label class="sw"><input type="checkbox" id="c_disable_mobile_data"><span></span></label>
+      </div>
+      <div class="opt-row">
+        <div><div class="opt-t">归档后自动清理 SIM 卡槽</div><div class="opt-d">收到短信落盘后立即清空 SIM 卡，防止 40 条满卡拒收</div></div>
+        <label class="sw"><input type="checkbox" id="c_delete_after_read"><span></span></label>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>网页访问密码 <span class="pill mut" id="pwStateTag">未开启</span></h3>
+      <div class="row">
+        <div class="pw-wrap" style="flex:1;min-width:200px">
+          <input id="newWebPw" type="password" placeholder="输入新密码以启用或修改访问保护">
+          <button type="button" class="pw-eye" onclick="togglePw(this)">显</button>
+        </div>
+        <button class="btn pri sm" onclick="saveWebPw(true,this)">设置密码</button>
+        <button class="btn sm" id="btnClrPw" style="display:none" onclick="confirmAction(this,'再点确认关闭',()=>saveWebPw(false))">取消密码</button>
+      </div>
+    </div>
+
+    <div class="danger-box">
+      <div><div class="opt-t" style="color:var(--err)">设备维护</div><div class="opt-d">重启期间会断开 WiFi 约 25 秒，所有配置与归档短信均安全保留</div></div>
+      <button class="btn err sm" onclick="confirmAction(this,'再点确认重启',doReboot)">重启 F31 Pro</button>
+    </div>
+  </div>
+
+  <!-- TAB 3: AT & LOGS -->
+  <div class="pane" id="p3">
+    <div class="card">
+      <h3>AT 调试终端</h3>
+      <div class="row mb">
+        <input id="atIn" type="text" value="AT+COPS?" style="flex:1;min-width:180px" onkeydown="if(event.key==='Enter')runAt($('btnRunAt'))">
+        <button class="btn pri sm" id="btnRunAt" onclick="runAt(this)">执行</button>
+      </div>
+      <div class="row mb" style="gap:6px">
+        <button class="chip" onclick="qAt('AT+ZRSSI')">信号</button>
+        <button class="chip" onclick="qAt('AT+CEREG?')">LTE注网</button>
+        <button class="chip" onclick="qAt('AT+COPS?')">运营商</button>
+        <button class="chip" onclick="qAt('AT+CPMS?')">SIM卡槽</button>
+        <button class="chip" onclick="qAt('AT+ZLTEBAND?')">LTE频段</button>
+        <button class="chip" onclick="qAt('AT+CNUM')">本机号</button>
+        <button class="chip" onclick="qAt('AT^SYSCONFIG?')">漫游配置</button>
+      </div>
+      <pre id="atOut" style="min-height:54px">等待命令...</pre>
+    </div>
+
+    <div class="card">
+      <h3>
+        <span>运行与推送日志</span>
+        <div class="row" style="gap:8px">
+          <label style="font-size:12px;font-weight:500;color:var(--mut);display:flex;align-items:center;gap:5px;cursor:pointer">
+            <input type="checkbox" id="chkAutoLog" checked> 自动刷新
+          </label>
+          <button class="btn xs" onclick="copyTxt($('logOut').textContent)">复制</button>
+          <button class="btn xs ghost-err" onclick="confirmAction(this,'确认清空?',clearLogs)">清空</button>
+          <button class="btn xs" onclick="loadLogs(this)">刷新</button>
+        </div>
+      </h3>
+      <pre id="logOut">加载中...</pre>
+    </div>
+  </div>
+</div>
+
+<!-- Sticky Unsaved Bar -->
+<div class="savebar" id="saveBar">
+  <div class="savebar-txt"><span class="dot" style="background:var(--warn)"></span> 有未保存的配置更改</div>
+  <div class="row" style="gap:6px">
+    <button class="btn sm" onclick="discardCfg()">放弃</button>
+    <button class="btn pri sm" id="btnSaveAll" onclick="saveCfg(this)">保存并生效</button>
+  </div>
+</div>
+
+<!-- Auth Modal -->
+<div class="mask" id="authMask">
+  <div class="modal">
+    <h2>需要访问密码</h2>
+    <p>此 F31 Pro 管理后台已开启密码保护，请输入密码解锁。</p>
+    <div class="fld">
+      <div class="pw-wrap">
+        <input id="loginPw" type="password" placeholder="请输入访问密码" onkeydown="if(event.key==='Enter')doLogin($('btnLogin'))">
+        <button type="button" class="pw-eye" onclick="togglePw(this)">显</button>
+      </div>
+    </div>
+    <div id="loginErr" style="color:var(--err);font-size:12.5px;margin-bottom:10px;min-height:18px"></div>
+    <button class="btn pri" id="btnLogin" style="width:100%" onclick="doLogin(this)">解锁进入</button>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const $=id=>document.getElementById(id);
+const STR_K=['qq_app_id','qq_app_secret','qq_scene','qq_target','wifi_ssid','wifi_psk','plmn_lock','device_name','smtp_host','smtp_user','smtp_pass','smtp_to','bark_url','ntfy_url','ntfy_token','dingtalk_url','dingtalk_secret','wecom_url','feishu_url','feishu_secret','tg_api','tg_token','tg_chat_id','pushplus_token','webhook_url','webhook_method','webhook_header','webhook_body'];
+const NUM_K=['poll_interval','smtp_port'];
+const CHK_K=['qq_enabled','qq_sandbox','ap_enabled','disable_mobile_data','delete_after_read','smtp_enabled','bark_enabled','ntfy_enabled','dingtalk_enabled','wecom_enabled','feishu_enabled','tg_enabled','pushplus_enabled','webhook_enabled'];
+const CH_ENABLED_K=['qq_enabled','smtp_enabled','bark_enabled','ntfy_enabled','dingtalk_enabled','wecom_enabled','feishu_enabled','tg_enabled','pushplus_enabled','webhook_enabled'];
+
+let _savedCfg=null, _dirty=false, _smsCache=[], _smsSig='', _logSig='', _wifiScan=[], _otpOnly=false, _authed=true, _firstCfgLoad=true;
+
+function toast(m){const t=$('toast');t.textContent=m;t.style.display='block';clearTimeout(t._t);t._t=setTimeout(()=>t.style.display='none',3200)}
+function esc(s){return String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function setBusy(btn,busy,txt){if(!btn)return;if(busy){btn._o=btn.textContent;btn.disabled=true;if(txt)btn.textContent=txt}else{btn.disabled=false;if(btn._o!==undefined)btn.textContent=btn._o}}
+function confirmAction(btn,label,fn){
+  if(btn._arm){clearTimeout(btn._arm);btn._arm=null;btn.textContent=btn._orig;btn.classList.remove('err');fn();return}
+  btn._orig=btn.textContent;btn.textContent=label;btn.classList.add('err');
+  btn._arm=setTimeout(()=>{btn._arm=null;btn.textContent=btn._orig;btn.classList.remove('err')},3200);
+}
+function togglePw(btn){const i=btn.previousElementSibling;const show=i.type==='password';i.type=show?'text':'password';btn.textContent=show?'隐':'显'}
+async function copyTxt(s,el){
+  let ok=false;
+  try{if(navigator.clipboard&&window.isSecureContext){await navigator.clipboard.writeText(s);ok=true}}catch(e){}
+  if(!ok){
+    const ta=document.createElement('textarea');ta.value=s;ta.style.cssText='position:fixed;left:-9999px;top:0';
+    document.body.appendChild(ta);ta.focus();ta.select();
+    try{ok=document.execCommand('copy')}catch(e){}
+    document.body.removeChild(ta);
+  }
+  if(el){const o=el.textContent;el.classList.add('copied');el.textContent='✓ 已复制';setTimeout(()=>{el.classList.remove('copied');el.textContent=o},1500)}
+  toast(ok?'已复制到剪贴板':'复制失败，请手动选中复制');
+}
+
+async function api(u,o){
+  const r=await fetch(u,o);
+  if(r.status===401){
+    _authed=false;showAuth(true);
+    throw new Error('AUTH_REQUIRED');
+  }
+  return r.json();
+}
+
+function showAuth(show){
+  $('authMask').classList.toggle('show',show);
+  if(show){$('loginErr').textContent='';setTimeout(()=>$('loginPw').focus(),60)}
+}
+async function doLogin(btn){
+  const pw=$('loginPw').value;
+  if(!pw){$('loginErr').textContent='请输入密码';return}
+  setBusy(btn,true,'验证中...');
+  try{
+    const r=await fetch('/api/auth',{method:'POST',body:JSON.stringify({password:pw})});
+    const d=await r.json();
+    if(r.ok&&d.ok){_authed=true;$('loginPw').value='';showAuth(false);initData()}
+    else{$('loginErr').textContent=d.error||'密码错误'}
+  }catch(e){$('loginErr').textContent='连接失败'}
+  finally{setBusy(btn,false)}
+}
+async function doLogout(){
+  await fetch('/api/logout',{method:'POST'});
+  _authed=false;showAuth(true);
+}
+
+function sw(n){
+  document.querySelectorAll('.tab').forEach((e,i)=>e.classList.toggle('on',i===n));
+  document.querySelectorAll('.pane').forEach((e,i)=>e.classList.toggle('on',i===n));
+  if(n===0)loadSms();
+  if(n===3)loadLogs();
+}
+
+function fmtUptime(s){
+  if(!s||s<60)return (s||0)+'秒';
+  const d=Math.floor(s/86400),h=Math.floor((s%86400)/3600),m=Math.floor((s%3600)/60);
+  return (d?d+'天':'')+(h?h+'时':'')+m+'分';
+}
+function updateBars(rsrp){
+  const b=$('s_bars');const n=rsrp>-85?4:rsrp>-98?3:rsrp>-110?2:rsrp>-124?1:0;
+  b.className='sig '+(n>=3?'':n===2?'mid':'low');
+  [...b.children].forEach((el,i)=>el.classList.toggle('on',i<n));
+}
+
+async function loadStatus(btn){
+  if(!_authed)return;
+  setBusy(btn,true);
+  try{
+    const d=await api('/api/status');
+    $('s_dot').className='dot on';
+    $('lnk80').href='http://'+location.hostname+'/';
+    $('s_phone').textContent=d.modem.phone||'未读取本机号';
+    const regOk=(d.modem.cereg===1||d.modem.cereg===5||d.modem.creg===1||d.modem.creg===5);
+    $('s_op_tag').textContent=regOk?(d.modem.cereg===5?'漫游':'已注网'):'搜网中';
+    $('s_op_tag').className='pill '+(regOk?'ok':'err');
+    $('s_op_sub').textContent=d.modem.operator||'未注册';
+
+    $('s_rsrp').textContent=(d.modem.rsrp>-128?d.modem.rsrp+' dBm':'无信号');
+    $('s_reg').textContent='SINR '+d.modem.sinr+' · CREG:'+d.modem.creg+' / CEREG:'+d.modem.cereg;
+    updateBars(d.modem.rsrp);
+
+    const wOk=d.wifi.state==='COMPLETED';
+    $('s_wifi').textContent=wOk?(d.wifi.ssid+' ('+(d.wifi.rssi||'?')+'dBm)'):(d.wifi.state||'未连接');
+    $('s_ip').textContent=d.wifi.ip||'等待 DHCP...';
+    $('s_ap_tag').textContent=d.wifi.ap_running?'AP开':'纯STA';
+    $('s_ap_tag').className='pill '+(d.wifi.ap_running?'warn':'ok');
+
+    $('s_time').textContent=d.system.time+(d.system.time_synced?'':' (未校时)');
+    $('s_mem').textContent='闲 '+Math.round(d.system.mem_avail_kb/102.4)/10+' MB · 运行 '+fmtUptime(d.system.uptime_sec);
+    $('t_sms').textContent=d.system.sms_count||0;
+
+    const rt=d.system.retry_pending||0;
+    $('s_retry_tag').style.display=rt>0?'inline-flex':'none';
+    if(rt>0)$('s_retry_tag').textContent='待补推 '+rt;
+
+    const hasPw=!!d.system.has_password;
+    $('btnLock').style.display=hasPw?'inline-flex':'none';
+    $('pwStateTag').textContent=hasPw?'已开启保护':'未开启（局域网免密）';
+    $('pwStateTag').className='pill '+(hasPw?'ok':'mut');
+    $('btnClrPw').style.display=hasPw?'inline-flex':'none';
+  }catch(e){
+    if(e.message!=='AUTH_REQUIRED')$('s_dot').className='dot off';
+  }finally{setBusy(btn,false)}
+}
+
+// ---- Inbox ----
+function toggleSendBox(force){
+  const el=$('sendBox');
+  const show=force!==undefined?force:el.style.display==='none';
+  el.style.display=show?'block':'none';
+  if(show)$('toNum').focus();
+}
+function toggleOtpOnly(){_otpOnly=!_otpOnly;$('btnOtpOnly').classList.toggle('on',_otpOnly);renderSms()}
+function renderPushBadge(ps){
+  if(!ps||ps==='-')return `<span class='pill mut'>无状态</span>`;
+  if(ps.includes(':FAIL'))return `<span class='pill err'>${esc(ps)}</span>`;
+  if(ps.includes(':OK'))return `<span class='pill ok'>${esc(ps)}</span>`;
+  return `<span class='pill mut'>${esc(ps)}</span>`;
+}
+function renderSms(){
+  const q=$('smsQ').value.trim().toLowerCase();
+  $('smsQClr').style.display=q?'block':'none';
+  const list=_smsCache.filter(m=>{
+    if(_otpOnly&&!m.code)return false;
+    if(!q)return true;
+    return (m.sender||'').toLowerCase().includes(q)||(m.content||'').toLowerCase().includes(q)||(m.code||'').includes(q);
+  });
+  $('t_sms').textContent=_smsCache.length;
+  if(!list.length){
+    $('smsList').innerHTML=`<div class='empty'>${_smsCache.length?'没有匹配的短信':'暂无归档短信，新短信到达后会自动显示'}</div>`;
+    return;
+  }
+  $('smsList').innerHTML=list.map(m=>`
+    <div class='sms'>
+      <div class='sms-h'>
+        <div><span class='sms-s'>${esc(m.sender)}</span> <span class='sms-t'>· ${esc(m.time)}</span></div>
+        <div>${m.code?`<button class='code-btn' onclick="copyCodeById(${m.id},this)">验证码 ${esc(m.code)} · 复制</button>`:''}</div>
+      </div>
+      <div class='sms-b'>${esc(m.content)}</div>
+      <div class='sms-f'>
+        <div>${renderPushBadge(m.push)}</div>
+        <div class='row' style='gap:6px'>
+          <button class='btn xs' onclick="copySmsById(${m.id},this)">复制全文</button>
+          <button class='btn xs' onclick="resendSms(${m.id},this)">重推</button>
+          <button class='btn xs ghost-err' onclick="confirmAction(this,'确认删?',()=>delSms(${m.id}))">删除</button>
+        </div>
+      </div>
+    </div>`).join('');
+}
+function copySmsById(id,btn){const m=_smsCache.find(x=>x.id===id);if(m)copyTxt(m.content,btn)}
+function copyCodeById(id,btn){const m=_smsCache.find(x=>x.id===id);if(m&&m.code)copyTxt(m.code,btn)}
+async function loadSms(force){
+  if(!_authed)return;
+  try{
+    const arr=await api('/api/sms');
+    const sig=JSON.stringify(arr);
+    if(force||sig!==_smsSig){_smsSig=sig;_smsCache=arr;renderSms()}
+  }catch(e){}
+}
+async function checkNow(btn){
+  setBusy(btn,true,'检查中...');
+  try{await api('/api/sms/check',{method:'POST'});await loadSms(true);toast('SIM 卡检查完成')}
+  catch(e){if(e.message!=='AUTH_REQUIRED')toast('检查失败')}
+  finally{setBusy(btn,false)}
+}
+async function delSms(id){
+  try{await api('/api/sms/delete',{method:'POST',body:JSON.stringify({id})});await loadSms();toast(id===0?'已清空归档':'已删除')}
+  catch(e){toast('删除失败')}
+}
+async function resendSms(id,btn){
+  setBusy(btn,true,'重推中...');
+  try{
+    const r=await api('/api/sms/resend',{method:'POST',body:JSON.stringify({id})});
+    toast(r.result||'已重推');
+    await loadSms();loadStatus();
+  }catch(e){toast('重推失败')}
+  finally{setBusy(btn,false)}
+}
+async function sendSms(btn){
+  if(btn&&btn.disabled)return;
+  const number=$('toNum').value.trim(),content=$('toTxt').value.trim();
+  if(!number||!content)return toast('请填写号码和短信内容');
+  setBusy(btn,true,'发送中...');
+  try{
+    const r=await api('/api/sms/send',{method:'POST',body:JSON.stringify({number,content})});
+    toast(r.msg||(r.ok?'已发送':'发送失败'));
+    if(r.ok){$('toTxt').value='';$('toCnt').textContent='0 字';toggleSendBox(false)}
+  }catch(e){toast('发送请求失败')}
+  finally{setBusy(btn,false)}
+}
+
+// ---- Push Channels Accordion & Config ----
+function toggleCh(hdr){hdr.parentElement.classList.toggle('open')}
+function onChToggle(chk){
+  const card=chk.closest('.ch');
+  card.classList.toggle('enabled',chk.checked);
+  if(chk.checked)card.classList.add('open');
+  else card.classList.remove('open');
+  updateChSummary();markDirty();
+}
+function toggleAllCh(){
+  const cards=[...document.querySelectorAll('.ch')];
+  const anyClosed=cards.some(c=>!c.classList.contains('open'));
+  cards.forEach(c=>c.classList.toggle('open',anyClosed));
+}
+function updateChSummary(){
+  let n=0;
+  CH_ENABLED_K.forEach(k=>{if($('c_'+k)&&$('c_'+k).checked)n++});
+  $('chEnabledTxt').textContent=n;
+  $('t_ch').textContent=n+'/'+CH_ENABLED_K.length;
+}
+function setSmtp(h,p){$('c_smtp_host').value=h;$('c_smtp_port').value=p;markDirty();toast('已填入 '+h+':'+p)}
+function genNtfy(){
+  const a=new Uint8Array(6);crypto.getRandomValues(a);
+  const hex=[...a].map(b=>b.toString(16).padStart(2,'0')).join('');
+  $('c_ntfy_url').value='https://ntfy.sh/f31sms_'+hex;
+  markDirty();toast('已生成私密主题，记得在 ntfy App 订阅同一主题');
+}
+function insVar(v){
+  const ta=$('c_webhook_body'),s=ta.selectionStart||ta.value.length,e=ta.selectionEnd||ta.value.length;
+  ta.value=ta.value.slice(0,s)+v+ta.value.slice(e);
+  ta.focus();ta.selectionStart=ta.selectionEnd=s+v.length;markDirty();
+}
+function setPlmn(v){$('c_plmn_lock').value=v;markDirty()}
+
+function readFormCfg(){
+  const o={};
+  STR_K.forEach(k=>o[k]=$('c_'+k)?$('c_'+k).value:'');
+  NUM_K.forEach(k=>o[k]=$('c_'+k)?(parseInt($('c_'+k).value,10)||0):0);
+  CHK_K.forEach(k=>o[k]=($('c_'+k)&&$('c_'+k).checked)?1:0);
+  return o;
+}
+function applyFormCfg(c){
+  STR_K.forEach(k=>{if($('c_'+k))$('c_'+k).value=c[k]||''});
+  NUM_K.forEach(k=>{if($('c_'+k))$('c_'+k).value=c[k]||0});
+  CHK_K.forEach(k=>{if($('c_'+k))$('c_'+k).checked=!!c[k]});
+  $('b_dev').textContent=c.device_name||'F31Pro';
+  document.querySelectorAll('.ch').forEach(card=>{
+    const chk=card.querySelector('.ch-r input[type=checkbox]');
+    const on=chk&&chk.checked;
+    card.classList.toggle('enabled',on);
+    if(_firstCfgLoad)card.classList.toggle('open',on);
+  });
+  if(_firstCfgLoad&&!document.querySelector('.ch.open')){
+    const first=document.querySelector('.ch');if(first)first.classList.add('open');
+  }
+  _firstCfgLoad=false;
+  updateChSummary();
+}
+function markDirty(){
+  if(!_savedCfg)return;
+  const cur=readFormCfg();
+  _dirty=JSON.stringify(cur)!==JSON.stringify(_savedCfg);
+  $('saveBar').classList.toggle('show',_dirty);
+}
+function discardCfg(){
+  if(!_savedCfg)return;
+  applyFormCfg(_savedCfg);
+  _dirty=false;$('saveBar').classList.remove('show');
+  toast('已还原未保存更改');
+}
+async function loadCfg(){
+  if(!_authed)return;
+  const c=await api('/api/config');
+  applyFormCfg(c);
+  _savedCfg=readFormCfg();
+  _dirty=false;$('saveBar').classList.remove('show');
+}
+async function saveCfg(btn,silent){
+  setBusy(btn,true,'保存中...');
+  try{
+    const o=readFormCfg();
+    const r=await api('/api/config',{method:'POST',body:JSON.stringify(o)});
+    await loadCfg();
+    if(!silent)toast(r.msg||'配置已保存并生效');
+    loadStatus();
+    return true;
+  }catch(e){
+    toast('保存失败');return false;
+  }finally{setBusy(btn,false)}
+}
+
+function showChRes(ch,ok,msg){
+  const el=$('res_'+(ch||'all'));
+  if(!el){toast(msg);return}
+  el.className='ch-res '+(ok?'ok':'err');
+  el.innerHTML=`<span>${ok?'✓':'✕'} ${esc(msg)}</span><button class='btn xs' style='border:none;background:transparent;color:inherit' onclick="this.parentElement.className='ch-res'">×</button>`;
+  const card=el.closest('.ch');
+  if(card&&!card.classList.contains('open'))card.classList.add('open');
+}
+async function testPush(ch,btn){
+  if(_dirty){const ok=await saveCfg(null,true);if(!ok)return}
+  setBusy(btn,true,'测试中...');
+  try{
+    const r=await api('/api/push/test',{method:'POST',body:JSON.stringify({channel:ch})});
+    showChRes(ch,!!r.ok,r.result||'完成');
+    loadLogs();
+  }catch(e){showChRes(ch,false,'请求异常: '+e.message)}
+  finally{setBusy(btn,false)}
+}
+
+async function saveWebPw(enable,btn){
+  const pw=enable?$('newWebPw').value.trim():'';
+  if(enable&&pw.length<4)return toast('访问密码至少 4 位');
+  setBusy(btn,true,'保存中...');
+  try{
+    await api('/api/config',{method:'POST',body:JSON.stringify({set_web_password:1,web_password:pw})});
+    $('newWebPw').value='';
+    toast(enable?'访问密码已生效（当前会话保持登录）':'已取消访问密码保护');
+    loadStatus();
+  }catch(e){toast('操作失败')}
+  finally{setBusy(btn,false)}
+}
+
+// ---- WiFi Scan ----
+async function scanWifi(btn){
+  setBusy(btn,true,'扫描中...');
+  $('scanRes').innerHTML='<div style="font-size:12.5px;color:var(--mut);padding:6px 0">正在扫描附近 2.4G WiFi（约 2 秒）...</div>';
+  try{
+    const arr=await api('/api/wifi/scan');
+    if(!arr.length){$('scanRes').innerHTML='<div style="font-size:12.5px;color:var(--mut)">未扫描到 2.4G 网络</div>';return}
+    arr.sort((a,b)=>b.rssi-a.rssi);
+    const seen=new Set();
+    _wifiScan=arr.filter(w=>{if(seen.has(w.ssid))return false;seen.add(w.ssid);return true});
+    const cur=$('c_wifi_ssid').value;
+    $('scanRes').innerHTML=`<div class='wlist'>`+_wifiScan.map((w,i)=>`
+      <div class='witem ${w.ssid===cur?'sel':''}' onclick="pickWifi(this,${i})">
+        <span class='wn'>${esc(w.ssid)}</span>
+        <span class='pill ${w.rssi>-65?'ok':w.rssi>-80?'warn':'err'}'>${w.rssi}dBm</span>
+      </div>`).join('')+`</div>`;
+  }catch(e){if(e.message!=='AUTH_REQUIRED')$('scanRes').innerHTML='<div style="color:var(--err);font-size:12.5px">扫描失败</div>'}
+  finally{setBusy(btn,false)}
+}
+function pickWifi(el,idx){
+  const w=_wifiScan[idx];if(!w)return;
+  const ssid=w.ssid;
+  $('c_wifi_ssid').value=ssid;
+  document.querySelectorAll('.witem').forEach(x=>x.classList.remove('sel'));
+  el.classList.add('sel');
+  markDirty();
+  $('c_wifi_psk').focus();
+  toast('已选择 '+ssid+'，请输入密码并保存');
+}
+
+// ---- AT & Logs ----
+function qAt(c){$('atIn').value=c;runAt($('btnRunAt'))}
+async function runAt(btn){
+  const cmd=$('atIn').value.trim();if(!cmd)return;
+  setBusy(btn,true,'执行中...');
+  $('atOut').textContent='执行中...';
+  try{const r=await api('/api/at',{method:'POST',body:JSON.stringify({cmd})});$('atOut').textContent=r.output||'(空)'}
+  catch(e){$('atOut').textContent='请求失败'}
+  finally{setBusy(btn,false)}
+}
+async function loadLogs(btn){
+  if(!_authed)return;
+  setBusy(btn,true);
+  try{
+    const r=await api('/api/logs');
+    const txt=r.logs||'(暂无日志)';
+    if(txt===_logSig)return;
+    _logSig=txt;
+    const pre=$('logOut');
+    const prevTop=pre.scrollTop;
+    const atBottom=(pre.scrollHeight-pre.scrollTop-pre.clientHeight)<40||pre.textContent==='加载中...';
+    pre.textContent=txt;
+    pre.scrollTop=atBottom?pre.scrollHeight:prevTop;
+  }catch(e){}
+  finally{setBusy(btn,false)}
+}
+async function clearLogs(){
+  try{await api('/api/logs/clear',{method:'POST'});await loadLogs();toast('日志已清空')}catch(e){toast('清空失败')}
+}
+async function doReboot(){
+  try{await api('/api/reboot',{method:'POST'});toast('设备正在重启，请约 25 秒后自动恢复...');$('s_dot').className='dot off'}catch(e){}
+}
+
+// Listen for form edits to trigger sticky save bar
+document.addEventListener('input',e=>{if(e.target.id&&e.target.id.startsWith('c_'))markDirty()});
+document.addEventListener('change',e=>{if(e.target.id&&e.target.id.startsWith('c_'))markDirty()});
+document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){if(_dirty){e.preventDefault();saveCfg($('btnSaveAll'))}}});
+
+// ---- QQ Bot QR Code Binding ----
+/*__QR_MATRIX_JS__*/
+let _qqT=null, _qqGen=0;
+function renderQrSvg(txt){
+  const m=qrMatrix(txt),n=m.length,p=2,sz=n+p*2;let d='';
+  for(let r=0;r<n;r++)for(let c=0;c<n;c++)if(m[r][c])d+=`M${c+p},${r+p}h1v1h-1z`;
+  return `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ${sz} ${sz}' width='196' height='196'><rect width='100%' height='100%' fill='#fff'/><path d='${d}' fill='#000'/></svg>`;
+}
+function stopQqQr(){_qqGen++;clearInterval(_qqT);_qqT=null;$('qqQrBox').style.display='none'}
+async function startQqQr(){
+  stopQqQr();
+  const gen=++_qqGen;
+  const deadline=Date.now()+180000;
+  $('qqQrBox').style.display='block';
+  $('qqQrSvg').innerHTML='';
+  $('qqQrMsg').textContent='正在向 q.qq.com 申请绑定二维码...';
+  try{
+    const r=await api('/api/qq/bind/start',{method:'POST'});
+    if(gen!==_qqGen)return;
+    if(!r.ok||!String(r.url||'').startsWith('https://')){$('qqQrMsg').textContent='创建失败: '+(r.error||'未知错误');return}
+    $('qqQrSvg').innerHTML=renderQrSvg(r.url);
+    $('qqQrLink').href=r.url;
+    $('qqQrMsg').textContent='请使用手机 QQ 扫码绑定（每 2 秒自动检测）';
+    _qqT=setInterval(async()=>{
+      if(gen!==_qqGen){clearInterval(_qqT);return}
+      if(Date.now()>deadline){stopQqQr();toast('扫码超时已取消，需要时请重新点击绑定');return}
+      try{
+        const p=await api('/api/qq/bind/poll');
+        if(gen!==_qqGen||!p.ok)return;
+        if(p.status===2){
+          stopQqQr();
+          $('c_qq_app_id').value=p.app_id||'';
+          $('c_qq_app_secret').value=p.app_secret||'';
+          $('c_qq_scene').value='c2c';
+          $('c_qq_target').value=p.user_openid||'';
+          $('c_qq_enabled').checked=true;
+          onChToggle($('c_qq_enabled'));
+          await saveCfg(null,true);
+          showChRes('qqbot',true,'扫码绑定成功并已自动保存！点击上方「测试」验证收消息');
+          toast('QQ 官方机器人绑定成功！');
+        }else if(p.status===3){
+          $('qqQrMsg').textContent='二维码已过期，正在自动刷新...';
+          startQqQr();
+        }
+      }catch(e){if(e.message==='AUTH_REQUIRED')stopQqQr()}
+    },2000);
+  }catch(e){if(gen===_qqGen)$('qqQrMsg').textContent='请求失败: '+e.message}
+}
+
+async function initData(){
+  await Promise.all([loadStatus(),loadCfg(),loadSms()]);
+}
+(async()=>{
+  try{
+    const a=await fetch('/api/auth').then(r=>r.json());
+    if(a.auth_required&&!a.authenticated){_authed=false;showAuth(true)}
+    else{_authed=true;await initData()}
+  }catch(e){await initData()}
+  setInterval(()=>{if(_authed)loadStatus()},10000);
+  setInterval(()=>{if(_authed&&$('p0').classList.contains('on'))loadSms()},10000);
+  setInterval(()=>{if(_authed&&$('p3').classList.contains('on')&&$('chkAutoLog').checked)loadLogs()},5000);
+})();
+</script>
+</body>
+</html>
