@@ -1,25 +1,116 @@
-# F31 Pro + HahaSIM 极简独立 8080 短信转发机
+# F31 Pro 极简独立短信转发机
 
-专为中兴微 **F31 Pro**（ARMv7 软浮点 / Linux 3.4 / 22 MB RAM）+ **HahaSIM** 定制的零依赖纯 C 短信转发固件。
+把十几二十块钱的中兴微 4G 随身 WiFi 改造成 **插充电头即用的独立短信转发器**：
+**零流量卡**也能靠连家里 WiFi 把验证码秒推到手机，278 KB 单文件、约 1 W 待机、无云控、无广告。
+
+> 实测设备：中兴 **F31 Pro**（`ZX297520V3` / ARMv7 软浮点 / Linux 3.4 / 22 MB RAM / 24 MiB userdata）
+> 实测卡：**HahaSIM**（3HK 境外卡，漫游中国联通，无流量套餐）
+
+---
+
+## 为什么做这个
+
+市面上同类方案大多假设「卡自带流量走 4G 推」或「插在软路由上由宿主机联网」。而境外保号卡、纯收码卡通常**没有流量套餐**，只能借家里 WiFi 出网。
+
+中兴微这类棒子出厂被阉割了 WiFi 客户端能力（只留 `hostapd` 开热点，没有 `wpa_supplicant`，后台也删了中继入口），所以需要自己补齐：
+
+1. 驱动层其实保留了 `wlan0-vxd` 这个 **managed(STA) 虚拟接口**，且支持 `AP + STA` 并发；
+2. 交叉编译一份 **ARMv7 软浮点静态 `wpa_supplicant`**（仅 nl80211，413 KB）即可连上级 WiFi；
+3. 关掉自身热点消除同射频分时切换，延迟从 50~170 ms 降到 **1~2 ms**；
+4. 禁掉 4G 数据拨号，避免 `wan1` 抢走默认网关。
+
+---
+
+## 功能
+
+### 短信
+- **AT 直读 SIM 卡**（`AT+CMGR`），绕开原厂后台短信库容量 0/0 的问题
+- 完整 **PDU 解码**：GSM-7 / UCS-2 / 8-bit、UDH 长短信自动拼接（最多 8 段）、字母数字发件人
+- **验证码智能提取**（中英关键词 + 长度校验，避免误抓年份/订单号）
+- 收到即落盘归档（原子写入），再清 SIM 卡槽，防 40 条满卡拒收
+- 坏 PDU 也不会卡死卡槽：归档原始 HEX 后照样清理
+- 网页查看/搜索/**仅看验证码**/复制/删除/**手动重推**，以及**网页发短信**
+
+### 推送渠道（可同时启用，互不影响）
+| 渠道 | 说明 |
+| --- | --- |
+| **QQ 官方机器人** | 手机 QQ **一键扫码绑定**，自动解密填入 AppID/Secret/openid，自带防 `40054005` 链接拦截 |
+| **SMTP 邮箱直发** | 原生 SMTPS(465)/STARTTLS(587)，QQ/163/Gmail 预设，配合微信「QQ邮箱提醒」免费无限量 |
+| **Bark** | iOS 强提醒 + 验证码自动复制 |
+| **ntfy** | 免注册，可一键生成随机私密主题，支持自建 |
+| **钉钉 / 企业微信 / 飞书** | 群机器人，支持加签 |
+| **Telegram Bot** | 支持自定义反代 API |
+| **PushPlus** | 微信服务号 |
+| **自定义 Webhook** | 模板变量 `{{sender}} {{content}} {{code}} {{time}} {{phone}}`，可接 NapCat/OneBot/Server酱 |
+
+- **断网补推队列**：推送失败先落盘不丢，网络恢复后按 30s→60s→120s→240s→480s 退避**只重推失败渠道**，最多 5 次
+- **PDU 去重环**（128 条）：关闭「自动清卡槽」时也不会重复推送
+
+### 网页后台（8080）
+- 响应式 + 自动深色模式，全站预 Gzip（传输约 17 KB）
+- **4 并发 HTTP**：测试推送/扫描 WiFi 时页面不卡
+- 顶部实时状态：本机号、运营商、信号强度条、WiFi 连接、运行时长、待补推数量
+- **可选访问密码**（HttpOnly 随机令牌 Cookie，默认关闭）
+- **AT 调试终端** + 运行日志（自动刷新 / 复制 / 清空）
+
+### 系统精简与省电
+- 关原厂云控 `tw_cloudc`、关自身 AP 热点、禁 4G 数据拨号
+- 固化全频段解锁 + `VOICE_SUPPORT=1` + 锁运营商，避免盲搜耗电
+- 灭指示灯、关无线口 IPv6（连公网 IPv6 路由器也不暴露、不响应 Ping）
+- 基带看门狗：掉网自动重锁 PLMN；WiFi 掉线自动重连 + 自动 DHCP + 自动校时
+
+---
 
 ## 目录结构
 
-- `bin/`
-  - `f31_smsd`（278 KB）：静态编译主程序（精简 mbedTLS + 预 Gzip 网页后台 + QQ 扫码绑定 + 10 渠道推送 + 断网补推队列 + 并发 HTTP + 可选登录密码）
-  - `wpa_supplicant`（413 KB）：nl80211 极简静态版 WiFi STA 客户端
-- `scripts/`：设备端纯 LF 脚本（`global.sh` 利用 NV `path_sh` 零修改根分区自启，`start.sh` / `stop.sh` / `dhcp.sh` / `uninstall.sh`）
-- `src/`：全部 C 源码、前端 `web_ui.html`、`qr-matrix.mjs`、精简 mbedTLS 配置 `slim_config.h`、`gen_webui.py` 与 `build.sh`
-- `deploy.ps1`：Windows 一键部署 / 恢复脚本（保留设备已有 `config.json` 与短信归档）
+```
+bin/
+  f31_smsd          278 KB  主程序（静态，内嵌精简 mbedTLS + Gzip 网页 + 二维码编码）
+  wpa_supplicant    413 KB  nl80211 极简静态版 WiFi STA 客户端
+scripts/
+  global.sh         开机钩子：借 NV path_sh 自启，零修改只读根分区
+  start.sh          关 IPv6 / 灭灯 / 单实例启动
+  stop.sh           停止服务
+  dhcp.sh           udhcpc 回调：设 IP、补默认路由、写 DNS
+  uninstall.sh      完全还原出厂
+src/
+  *.c *.h           全部源码
+  web_ui.html       前端源码（含 /*__QR_MATRIX_JS__*/ 占位符）
+  qr-matrix.mjs     零依赖 QR 编码器
+  slim_config.h     精简 mbedTLS 配置（TLS1.2 client + AES-GCM + SHA256/HMAC）
+  gen_webui.py      web_ui.html + qr-matrix → gzip 内嵌 web_ui.h
+  build.sh          一键交叉编译
+deploy.ps1          Windows 一键部署/恢复（保留设备已有配置与短信归档）
+```
 
-## 一键部署 / 恢复
+---
 
-插上 F31 Pro USB 并确认 ADB 在线后执行：
+## 部署
 
+### 前置
+- 设备已开启 ADB（F31 Pro 的 `debug` 模式开机自带 ADB）
+- Windows 装有 `adb`（脚本会自动探测 PATH 或常见路径）
+
+### 一键部署
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\deploy.ps1
 ```
+多设备时可加 `-Serial <序列号>`；只想推文件不启动可加 `-NoStart`。
 
-若电脑连了多台 ADB 设备，可加 `-Serial <设备序列号>`。
+脚本会：校验是 ARMv7 设备 → 停旧服务 → 推送二进制与脚本 → 设权限 → 精简原厂 NV → 写入自启钩子 → 启动。
+
+> 部署**不会**覆盖设备上已有的 `config.json` 和 `sms_archive.jsonl`，升级安全。
+
+### 首次使用
+1. 浏览器打开 `http://<设备局域网IP>:8080/`
+2. 「网络与系统」填家里 WiFi 的 SSID / 密码 → 保存并生效（约 10 秒连上）
+3. 「推送渠道」选一个（推荐先扫码绑定 QQ 机器人或配 SMTP）→ 点「测试」确认收到
+4. 拔掉 USB，插 5V 充电头即可独立长期运行
+
+### 建议
+在路由器里按设备 `wlan0-vxd` 的 MAC 绑定静态 IP，方便固定访问 `:8080`。
+
+---
 
 ## 卸载还原出厂
 
@@ -28,15 +119,75 @@ adb shell /mnt/userdata/smsfwd/uninstall.sh
 adb shell /sbin/reboot
 ```
 
-## 重新编译（WSL / Linux）
+会恢复 `path_sh=/sbin`、重新开启原厂云控与自动拨号、重启原厂热点，并删除 `/mnt/userdata/smsfwd`。
+**整个过程从未修改只读根分区 `/`，也不会破坏原厂 80 后台。**
+
+---
+
+## 重新编译
+
+需要：`arm-linux-musleabi` 交叉工具链、mbedTLS 源码（用 `src/slim_config.h` 编译出 `libmbedcrypto.a / libmbedx509.a / libmbedtls.a`）、Python 3。
 
 ```bash
-TOOLCHAIN=/path/to/arm-linux-musleabi-cross/bin MBEDTLS=/path/to/mbedtls bash src/build.sh
+TOOLCHAIN=/path/to/arm-linux-musleabi-cross/bin \
+MBEDTLS=/path/to/mbedtls \
+bash src/build.sh
 ```
 
-## 关键设备参数（备忘）
+产物输出到 `bin/f31_smsd`，然后跑 `deploy.ps1` 热更新。
 
-- 建议在家里路由器按设备 `wlan0-vxd` 的 MAC 绑定静态 IP，便于固定访问 `:8080`
-- 管理地址：`http://<设备局域网IP>:8080/`（USB 应急地址 `http://192.168.0.1:8080/`，原厂 80 后台保留）
-- 基带锁网：HahaSIM 漫游中国联通 `46001`（`AT+ZLTEBAND=149,0,0,0,226,1,0,0,0` + `AT+ZSET="VOICE_SUPPORT",1` + `AT^SYSCONFIG=2,0,1,2`）
+---
 
+## 设备备忘
+
+| 项 | 值 |
+| --- | --- |
+| 平台 | 中兴微 `ZX297520V3`（单核 Cortex-A53 32-bit，624 MHz 固定频率） |
+| 内核 | `Linux 3.4.110-rt140` / uClibc 0.9.33.2 |
+| WiFi | 爱科微 `AIC8800`（`aicwf_sdio`），`wlan0`=AP、`wlan0-vxd`=STA |
+| 内存/存储 | 22 MB RAM / `/mnt/userdata` 3.7 MB（本方案占约 0.6 MB） |
+| 实测占用 | `f31_smsd` ≈ 212 KB RSS，`wpa_supplicant` ≈ 412 KB RSS |
+| 固件版本 | `F31_Pro_DVY_1C030X_T3_58006` |
+
+基带初始化（程序启动时自动执行，幂等）：
+
+```text
+AT+ZLTEBAND=149,0,0,0,226,1,0,0,0   # 解锁 B1/3/5/8/34/38/39/40/41（出厂只留 TDD，境外卡收不到）
+AT+ZSET="VOICE_SUPPORT",1           # 打开语音/短信域支持
+AT^SYSCONFIG=2,0,1,2                # 允许漫游注网
+AT+CSMS=1 / AT+CNMI=3,1,0,1,0       # 短信存卡槽并上报
+AT+COPS=1,2,"46001",7               # 锁定运营商（可在网页改或留空自动）
+```
+
+---
+
+## 常见问题
+
+**Q：连不上 WiFi？**
+检查密码、确认是 2.4 GHz 频段（AIC8800 不支持 5 GHz），以及 SSID 不含特殊字符。
+
+**Q：收不到短信？**
+「调试与日志」页执行 `AT+CEREG?`，返回 `,1` 或 `,5` 才算注网成功；再看 `AT+CPMS?` 卡槽计数是否增长。
+
+**Q：境外卡注不了网？**
+先在网页把「锁定运营商」留空（自动选网），确认 `AT+ZLTEBAND?` 返回包含 `149,0,0,0,226,1`（FDD 频段已解锁）。
+
+**Q：能看功耗吗？**
+系统层看不到（无电量计/hwmon），只能用 USB 电流表实测，纯 STA 待机约 5V 0.15~0.25A。
+
+**Q：能降频省电吗？**
+不建议也不需要：内核未编 `cpufreq` 且无源码，且 CPU 99% 时间在空闲休眠，实测 3.5 小时只占 4 秒 CPU。功耗大头在射频，已通过关热点/禁数据/锁网优化。
+
+---
+
+## 免责声明
+
+本项目仅供个人学习与自有设备维护使用。请遵守所在地法律法规与运营商服务条款。
+转发内容可能涉及他人隐私，请自行确认你有权处理。因使用本项目产生的费用、封号或法律风险由使用者自行承担。
+
+## 第三方组件
+
+- [mbedTLS](https://github.com/Mbed-TLS/mbedtls) 2.28.9（Apache-2.0）— 精简配置静态编译
+- [hostap/wpa_supplicant](https://w1.fi/wpa_supplicant/) 2.10（BSD）— 精简静态编译
+- [libnl-tiny](https://github.com/openwrt/libnl-tiny)（LGPL-2.1）— 静态链接
+- `qr-matrix.mjs` QR 编码器来自 [x1BF52/magpie-notify-qqbot](https://github.com/x1BF52/magpie-notify-qqbot)
