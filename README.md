@@ -91,8 +91,18 @@ SMS_OVER_IP=1        # 短信走 IP（但因上面两项关闭而实际不生效
 
 需要用社区的开源**用户态 IMS 实现** `zxct-ims`，在设备上自己完成 AKA 鉴权 + SIP REGISTER，然后通过 IMS 收发短信。参考项目：
 
-- **[a8ec29b/zxic-chnct-ims](https://github.com/a8ec29b/zxic-chnct-ims)** — 用户态 IMS，支持 `telecom` / `unicom` / `mobile` / `broadnet` 四家，含原厂后台页面注入与 HTTP API（`/status`、`/send`、`/reregister`）
-- **[zxic-smsims-kit](https://github.com/)** — 打包版工具链，内含 `zxct-ims-slim`（**仅 101 KB**）与配套 `supervisor.sh`
+**[a8ec29b/zxic-chnct-ims](https://github.com/a8ec29b/zxic-chnct-ims)**（GPL-3.0）是目前的参考实现：
+
+- 默认启用 `telecom` / `unicom` / `mobile` / `broadnet` 四家，可用 `operators=telecom` 收窄
+- SIM 命令先试 **ZSIM** 再试 **CSIM**，每种格式依次尝试设备内部 AT 与原厂 Web AT，成功后固定通路
+- 鉴权挑战与候选状态存于 `/mnt/userdata/zxct-ims-start/aka.state`（权限 0600）
+- 发送支持 GSM7 / UCS2 / 最多 5 段，每段收到 `RP-ACK` 才标记成功
+- 自带原厂后台**页面注入**（显示 IMS 状态按钮）与 HTTP API：`GET /status`、`POST /send`、`GET /send/<id>`、`POST /reregister`（端口 `18765`~`18772` 自选，需 `X-Auth-Token`）
+- 配置在 `/mnt/userdata/smsims/smsims.conf`，关键项：`operators`、`smsc`、`sms_db`、`api_port`、`api_token`、`webinject`
+
+> 作者自述测试范围：友猫 / 讯优 / 新讯 4G 棒子、格行快充充电宝、纽曼电池机；**不保证中兴微方案通杀**。项目声明大量代码由 AI 生成、未经完整人工 Review，请自行评估风险。其 IMS 实现参考了 [damonto/ims-go](https://github.com/damonto/ims-go)。
+
+另有一个打包版工具链（V2.1，含 `zxct-ims-slim` **仅 101 KB** 与 `supervisor.sh`），思路与本项目一致：走 NV `path_sh` 钩子自启、不修改只读根分区。其精简版**动态链接设备自带的 `/lib/libsqlite.so`**（273644 字节，已核对与打包版逐字节一致），因此占用极小。
 
 集成要点（供以后换电信卡时参考）：
 
@@ -100,7 +110,8 @@ SMS_OVER_IP=1        # 短信走 IP（但因上面两项关闭而实际不生效
 2. 配置写在 `/mnt/userdata/smsims/smsims.conf`，用 `operators=telecom` 收窄启用的运营商；
 3. 它自己会读 SIM 身份、完成 AKA 鉴权与 SIP REGISTER，短信按原厂格式写入 `/etc_rw/sms.db`；
 4. 与本项目**不冲突**：本方案走 `AT+CMGR` 直读卡槽，IMS 方案走数据库，两者可共存也可二选一；
-5. 它需要默认路由存在才会启动，本方案的 `wpa_supplicant` + `dhcp.sh` 恰好提供了这个前提。
+5. 它需要默认路由存在才会启动，本方案的 `wpa_supplicant` + `dhcp.sh` 恰好提供了这个前提；
+6. 它要求 SIM 在启动时已就绪，否则进程可能直接退出；若与本方案同时开机，建议配 `supervisor.sh` 做延迟重试。
 
 > **为什么本方案默认不内置 IMS**：IMS 会额外占用约 100 KB 闪存和数 MB 内存，并常驻一个 SIP 状态机；对联通/移动这类走 SGs 就能收短信的卡属于纯粹浪费。**按卡选配**才符合“一机一做”的定位。
 
