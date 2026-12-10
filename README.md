@@ -61,6 +61,69 @@
 
 ---
 
+## 运营商与 VoLTE / IMS 兼容性
+
+### 结论速查
+
+| 运营商 | 收短信是否需要 VoLTE | 本方案支持情况 |
+| --- | --- | --- |
+| **中国联通** | **不需要**（LTE + SGs 回落即可） | ✅ 已实测（境外卡漫游联通 `46001`） |
+| **中国移动** | 多数地区不需要（SGs），偏远 2G 退网区可能需 | ✅ 理论支持，未实卡验证 |
+| **中国电信** | **通常需要**（CDMA 已退网，短信走 IMS） | ⚠️ 需外挂 `zxct-ims`，见下文 |
+| **中国广电** | **需要**（纯 VoLTE 网络，无 2G/3G 兜底） | ⚠️ 需外挂 `zxct-ims`，未验证 |
+
+### 原厂固件被关掉了什么
+
+这台 F31 Pro 的 NV 出厂配置里，VoLTE 相关开关是**全部关闭**的：
+
+```text
+volte_switch=no      # VoLTE 总开关关闭
+NET_IMS_CAP=0        # 基带不上报 IMS 能力
+IMS_APN=             # IMS APN 为空
+SMS_OVER_IP=1        # 短信走 IP（但因上面两项关闭而实际不生效）
+```
+
+程序启动时会尝试 `AT+ZSET="VOICE_SUPPORT",1` 打开语音/短信域支持，这足以让**联通/移动走 CS/SGs 短信域**正常收发；但它**不会**让基带自己去注册 IMS。
+
+另外这版固件（`F31_Pro_DVY_1C030X_T3_58006`）里**没有打包 `ccapp`**（原厂 VoLTE 语音进程），所以靠改 NV 是打不开 VoLTE 的。
+
+### 电信卡 / 纯 VoLTE 卡怎么办
+
+需要用社区的开源**用户态 IMS 实现** `zxct-ims`，在设备上自己完成 AKA 鉴权 + SIP REGISTER，然后通过 IMS 收发短信。参考项目：
+
+- **[a8ec29b/zxic-chnct-ims](https://github.com/a8ec29b/zxic-chnct-ims)** — 用户态 IMS，支持 `telecom` / `unicom` / `mobile` / `broadnet` 四家，含原厂后台页面注入与 HTTP API（`/status`、`/send`、`/reregister`）
+- **[zxic-smsims-kit](https://github.com/)** — 打包版工具链，内含 `zxct-ims-slim`（**仅 101 KB**）与配套 `supervisor.sh`
+
+集成要点（供以后换电信卡时参考）：
+
+1. 精简版 `zxct-ims-slim` 依赖设备自带的 `/lib/libsqlite.so`（273644 字节，与打包版逐字节一致，可直接动态链接）；
+2. 配置写在 `/mnt/userdata/smsims/smsims.conf`，用 `operators=telecom` 收窄启用的运营商；
+3. 它自己会读 SIM 身份、完成 AKA 鉴权与 SIP REGISTER，短信按原厂格式写入 `/etc_rw/sms.db`；
+4. 与本项目**不冲突**：本方案走 `AT+CMGR` 直读卡槽，IMS 方案走数据库，两者可共存也可二选一；
+5. 它需要默认路由存在才会启动，本方案的 `wpa_supplicant` + `dhcp.sh` 恰好提供了这个前提。
+
+> **为什么本方案默认不内置 IMS**：IMS 会额外占用约 100 KB 闪存和数 MB 内存，并常驻一个 SIP 状态机；对联通/移动这类走 SGs 就能收短信的卡属于纯粹浪费。**按卡选配**才符合“一机一做”的定位。
+
+### 自己验证当前卡的短信域状态
+
+网页「调试与日志」页执行：
+
+```text
+AT+CEREG?      → 返回 ,1 或 ,5 表示 LTE 已注网
+AT+CREG?       → 返回 ,1 或 ,5 表示 CS（短信）域已注网 ← 关键
+AT^SYSCONFIG?  → 应含 ,1,2（允许漫游）
+AT+CNUM        → 读本机号码
+AT+CSCA?       → 读短信中心号码
+```
+
+**`AT+CREG?` 是 `,5`（漫游已注册）或 `,1`（本地已注册）就说明短信域通了**，此时不开 VoLTE 也能正常收短信。如果一直是 `,2`（正在搜网）或 `,0`（未注册），先检查：
+
+- `AT+ZLTEBAND?` 是否返回含 `149,0,0,0,226,1`（FDD 频段已解锁）
+- 漫游开关：`AT^SYSCONFIG=2,0,1,2`
+- 运营商锁定是否正确（境外卡漫游国内建议锁 `46001`，或留空自动）
+
+---
+
 ## 目录结构
 
 ```
