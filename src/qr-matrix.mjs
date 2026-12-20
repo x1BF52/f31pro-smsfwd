@@ -214,7 +214,7 @@ export function qrMatrix(text) {
   setFn(7, 8, (fmt >>> 6) & 1)
   for (let i = 0; i <= 5; i++) setFn(5 - i, 8, (fmt >>> (5 - i)) & 1)
   for (let i = 0; i < 8; i++) setFn(8, size - 1 - i, (fmt >>> i) & 1)
-  for (let i = 0; i < 7; i++) setFn(size - 7 + i, 8, (fmt >>> (14 - i)) & 1)
+  for (let i = 0; i < 7; i++) setFn(size - 7 + i, 8, (fmt >>> (8 + i)) & 1)
 
   return mod.map((row) => Array.from(row, Boolean))
 }

@@ -134,7 +134,7 @@ static void dispatch_complete_sms(const char *sender, const char *ts, const char
     memset(&rec, 0, sizeof(rec));
     rec.id = next_sms_id();
     snprintf(rec.sender, sizeof(rec.sender), "%s", sender);
-    snprintf(rec.phone, sizeof(rec.phone), "%s", g_own_phone);
+    own_phone_get(rec.phone, sizeof(rec.phone));
     snprintf(rec.timestamp, sizeof(rec.timestamp), "%s", ts);
     snprintf(rec.content, sizeof(rec.content), "%s", content);
     extract_otp_code(rec.content, rec.code, sizeof(rec.code));
@@ -229,9 +229,11 @@ static void refresh_own_phone(void) {
             if (q1) q1 = strchr(q1 + 1, '"');
             if (q1) {
                 char *q2 = strchr(q1 + 1, '"');
-                if (q2 && q2 > q1 + 1 && (size_t)(q2 - q1 - 1) < sizeof(g_own_phone)) {
-                    memcpy(g_own_phone, q1 + 1, (size_t)(q2 - q1 - 1));
-                    g_own_phone[q2 - q1 - 1] = '\0';
+                char pbuf[64];
+                if (q2 && q2 > q1 + 1 && (size_t)(q2 - q1 - 1) < sizeof(pbuf)) {
+                    memcpy(pbuf, q1 + 1, (size_t)(q2 - q1 - 1));
+                    pbuf[q2 - q1 - 1] = '\0';
+                    own_phone_set(pbuf);
                 }
             }
         }
@@ -287,13 +289,17 @@ void modem_init_once(void) {
         int r = system("ifconfig wan1 down 2>/dev/null");
         (void)r;
     }
-    log_msg("Modem init done (phone=%s, plmn_lock=%s)", g_own_phone, cfg.plmn_lock);
+    char ph[64];
+    own_phone_get(ph, sizeof(ph));
+    log_msg("Modem init done (phone=%s, plmn_lock=%s)", ph, cfg.plmn_lock);
 }
 
 void modem_poll_sms(void) {
     pthread_mutex_lock(&g_sms_mtx);
     char resp[1024];
-    if (!g_own_phone[0]) refresh_own_phone();
+    char ph[64];
+    own_phone_get(ph, sizeof(ph));
+    if (!ph[0]) refresh_own_phone();
 
     if (at_cmd("AT+CPMS?", resp, sizeof(resp)) != 0) { pthread_mutex_unlock(&g_sms_mtx); return; }
     char *p = strstr(resp, "+CPMS:");
@@ -443,7 +449,14 @@ static int local_goahead_post(const char *cookie, const char *body,
         (cookie && *cookie) ? cookie : "",
         (cookie && *cookie) ? "\r\n" : "",
         strlen(body), body);
-    if (send(fd, req, (size_t)n, 0) < 0) { close(fd); return -1; }
+    if (n < 0 || (size_t)n >= sizeof(req)) { close(fd); return -1; }
+    size_t sent = 0;
+    while (sent < (size_t)n) {
+        ssize_t w = send(fd, req + sent, (size_t)n - sent, 0);
+        if (w < 0 && errno == EINTR) continue;
+        if (w <= 0) { close(fd); return -1; }
+        sent += (size_t)w;
+    }
 
     char raw[4096];
     size_t tot = 0;
@@ -484,14 +497,14 @@ int modem_send_sms(const char *number, const char *text, char *err, size_t errsz
     if (!pw[0]) snprintf(pw, sizeof(pw), "admin");
     b64_encode((const unsigned char *)pw, strlen(pw), pw64, sizeof(pw64));
 
-    char body[2048];
+    char body[2560];
     snprintf(body, sizeof(body), "isTest=false&goformId=LOGIN&password=%s", pw64);
     if (local_goahead_post(NULL, body, cookie, sizeof(cookie), resp, sizeof(resp)) != 0) {
         snprintf(err, errsz, "无法连接本机 goahead (80端口)");
         return -1;
     }
 
-    char hexmsg[1536], num_enc[128];
+    char hexmsg[2100], num_enc[128];
     utf8_to_ucs2_hex(text, hexmsg, sizeof(hexmsg));
     url_encode(number, num_enc, sizeof(num_enc));
     time_t now = time(NULL);
@@ -559,9 +572,10 @@ void modem_get_status_json(char *out, size_t outsz) {
     p = strstr(cereg, "+CEREG:");
     if (p) { char *c = strchr(p, ','); if (c) cereg_st = atoi(c + 1); }
 
-    char e_op[128], e_ph[128];
+    char ph[64], e_op[128], e_ph[128];
+    own_phone_get(ph, sizeof(ph));
     json_escape(op_name, e_op, sizeof(e_op));
-    json_escape(g_own_phone, e_ph, sizeof(e_ph));
+    json_escape(ph, e_ph, sizeof(e_ph));
 
     snprintf(out, outsz,
              "{\"phone\":\"%s\",\"plmn\":\"%s\",\"operator\":\"%s\",\"act\":%d,"
@@ -699,7 +713,11 @@ void wifi_watchdog_tick(void) {
     if (!cfg.ap_enabled) {
         char chk[64];
         run_cmd_capture("ps | grep '/bin/[h]ostapd' | head -n 1", chk, sizeof(chk));
-        if (chk[0]) apply_ap_state(0);
+        if (chk[0]) {
+            pthread_mutex_lock(&g_wifi_mtx);
+            apply_ap_state(0);
+            pthread_mutex_unlock(&g_wifi_mtx);
+        }
     }
 
     static long last_reg_chk = 0;
@@ -740,7 +758,7 @@ void wifi_watchdog_tick(void) {
         }
         if (get_iface_ipv4("wlan0-vxd", ip, sizeof(ip)) == 0) {
             long now_n = mono_sec();
-            if (!g_time_synced || (now_n - last_ntp > 21600)) {
+            if (!time_synced_get() || (now_n - last_ntp > 21600)) {
                 if (sntp_sync_time() == 0) last_ntp = mono_sec();
             }
         }

@@ -1,6 +1,7 @@
 #!/bin/sh
 case "$1" in
   deconfig)
+    ip route del default dev "$interface" 2>/dev/null || route del default dev "$interface" 2>/dev/null || true
     ifconfig "$interface" 0.0.0.0 2>/dev/null
     ;;
   bound|renew)

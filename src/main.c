@@ -200,8 +200,18 @@ static void get_system_status_json(char *out, size_t outsz) {
     snprintf(out, outsz,
              "{\"time\":\"%s\",\"time_synced\":%d,\"uptime_sec\":%ld,"
              "\"mem_avail_kb\":%ld,\"sms_count\":%d,\"retry_pending\":%d,\"has_password\":%d}",
-             tbuf, g_time_synced, (long)up, mem_free + mem_cached,
+             tbuf, time_synced_get(), (long)up, mem_free + mem_cached,
              archive_count(), retry_pending_count(), has_pw);
+}
+
+static void send_all_fd(int fd, const char *buf, size_t len) {
+    size_t sent = 0;
+    while (sent < len) {
+        ssize_t n = send(fd, buf + sent, len - sent, 0);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) break;
+        sent += (size_t)n;
+    }
 }
 
 static void http_send_ex(int fd, int code, const char *ctype, const char *extra_hdr,
@@ -210,6 +220,7 @@ static void http_send_ex(int fd, int code, const char *ctype, const char *extra_
     if (code == 400) st = "Bad Request";
     else if (code == 401) st = "Unauthorized";
     else if (code == 404) st = "Not Found";
+    else if (code == 500) st = "Internal Server Error";
     else if (code == 503) st = "Service Unavailable";
 
     char hdr[768];
@@ -221,14 +232,11 @@ static void http_send_ex(int fd, int code, const char *ctype, const char *extra_
         "%s"
         "Connection: close\r\n\r\n",
         code, st, ctype, blen, extra_hdr ? extra_hdr : "");
-    ssize_t r = send(fd, hdr, (size_t)hlen, 0);
-    (void)r;
-    size_t sent = 0;
-    while (sent < blen) {
-        ssize_t n = send(fd, body + sent, blen - sent, 0);
-        if (n <= 0) break;
-        sent += (size_t)n;
+    if (hlen > 0) {
+        size_t hl = ((size_t)hlen < sizeof(hdr)) ? (size_t)hlen : (sizeof(hdr) - 1);
+        send_all_fd(fd, hdr, hl);
     }
+    if (body && blen > 0) send_all_fd(fd, body, blen);
 }
 
 static void http_send(int fd, int code, const char *ctype, const char *body, size_t blen) {
@@ -254,9 +262,17 @@ static void handle_http_client(int fd) {
         if (!hdr_end) {
             hdr_end = strstr(req, "\r\n\r\n");
             if (hdr_end) {
-                char *cl = strstr(req, "Content-Length:");
-                if (!cl) cl = strstr(req, "content-length:");
-                if (cl && cl < hdr_end) content_len = (size_t)atol(cl + 15);
+                const char *hp = req;
+                while (hp < hdr_end) {
+                    const char *eol = strstr(hp, "\r\n");
+                    if (!eol || eol > hdr_end) eol = hdr_end;
+                    if (eol - hp > 15 && strncasecmp(hp, "Content-Length:", 15) == 0) {
+                        long v = atol(hp + 15);
+                        if (v > 0) content_len = (size_t)v;
+                        break;
+                    }
+                    hp = (eol < hdr_end) ? (eol + 2) : hdr_end;
+                }
             }
         }
         if (hdr_end) {
@@ -399,13 +415,15 @@ static void handle_http_client(int fd) {
             free(buf);
         }
     } else if (strcmp(method, "POST") == 0 && strcmp(path, "/api/config") == 0) {
-        char old_ssid[128], old_psk[128], old_plmn[32], old_pw[64];
+        char old_ssid[128], old_psk[128], old_plmn[32], old_pw[64], old_qq_id[64], old_qq_sec[128];
         int old_ap, old_dm;
         pthread_mutex_lock(&g_cfg_mtx);
         snprintf(old_ssid, sizeof(old_ssid), "%s", g_cfg.wifi_ssid);
         snprintf(old_psk, sizeof(old_psk), "%s", g_cfg.wifi_psk);
         snprintf(old_plmn, sizeof(old_plmn), "%s", g_cfg.plmn_lock);
         snprintf(old_pw, sizeof(old_pw), "%s", g_cfg.web_password);
+        snprintf(old_qq_id, sizeof(old_qq_id), "%s", g_cfg.qq_app_id);
+        snprintf(old_qq_sec, sizeof(old_qq_sec), "%s", g_cfg.qq_app_secret);
         old_ap = g_cfg.ap_enabled;
         old_dm = g_cfg.disable_mobile_data;
 
@@ -418,10 +436,14 @@ static void handle_http_client(int fd) {
                             old_dm != g_cfg.disable_mobile_data);
         int plmn_changed = (strcmp(old_plmn, g_cfg.plmn_lock) != 0);
         int pw_changed = (strcmp(old_pw, g_cfg.web_password) != 0);
+        int qq_cred_changed = (strcmp(old_qq_id, g_cfg.qq_app_id) != 0 ||
+                               strcmp(old_qq_sec, g_cfg.qq_app_secret) != 0);
         int has_new_pw = g_cfg.web_password[0] ? 1 : 0;
         char new_plmn[32];
         snprintf(new_plmn, sizeof(new_plmn), "%s", g_cfg.plmn_lock);
         pthread_mutex_unlock(&g_cfg_mtx);
+
+        if (qq_cred_changed) qq_reset_token_cache();
 
         char extra_hdr[192] = "";
         if (pw_changed) {
@@ -464,7 +486,7 @@ static void handle_http_client(int fd) {
         memset(&rec, 0, sizeof(rec));
         rec.id = (long)time(NULL);
         snprintf(rec.sender, sizeof(rec.sender), "F31Pro测试");
-        snprintf(rec.phone, sizeof(rec.phone), "%s", g_own_phone);
+        own_phone_get(rec.phone, sizeof(rec.phone));
         time_t now = time(NULL);
         struct tm tm;
         localtime_r(&now, &tm);

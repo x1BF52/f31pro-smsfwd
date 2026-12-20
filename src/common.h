@@ -39,6 +39,7 @@ typedef struct {
     char qq_scene[16];        // c2c, group, channel, dms
     char qq_target[128];      // openid / group_openid / channel_id / guild_id
     int  qq_sandbox;          // 0=prod, 1=sandbox
+    int  qq_markdown;         // 0=plain text, 1=try msg_type:2 Markdown w/ fallback
     // Push: SMTP
     int  smtp_enabled;
     char smtp_host[128];
@@ -93,8 +94,11 @@ typedef struct {
 extern app_config_t g_cfg;
 extern pthread_mutex_t g_cfg_mtx;
 extern pthread_mutex_t g_archive_mtx;
-extern char g_own_phone[64];
-extern int g_time_synced;
+
+void own_phone_get(char *out, size_t outsz);
+void own_phone_set(const char *phone);
+int  time_synced_get(void);
+void time_synced_set(int val);
 
 long mono_sec(void);
 void log_msg(const char *fmt, ...);
@@ -106,10 +110,13 @@ void config_to_json_ex(const app_config_t *c, char *out, size_t outsz, int inclu
 void config_from_json(const char *json, app_config_t *c);
 
 // JSON helpers
-size_t json_escape(const char *in, char *out, size_t outsz);
-int    json_get_str(const char *json, const char *key, char *out, size_t outsz);
-int    json_get_int(const char *json, const char *key, int defval);
-void   url_encode(const char *in, char *out, size_t outsz);
+size_t      json_escape(const char *in, char *out, size_t outsz);
+const char *json_find_key_top(const char *json, const char *key);
+int         json_get_str(const char *json, const char *key, char *out, size_t outsz);
+int         json_get_int(const char *json, const char *key, int defval);
+int         json_get_strict_int(const char *json, const char *key, int *out);
+int         json_is_bool(const char *json, const char *key, int *out_val);
+void        url_encode(const char *in, char *out, size_t outsz);
 void   b64_encode(const unsigned char *in, size_t inlen, char *out, size_t outsz);
 
 // PDU & SMS
@@ -138,6 +145,7 @@ int  qq_bind_poll(char *out_json, size_t outsz);
 void hmac_sha256_b64(const char *key, const char *msg, char *out, size_t outsz);
 
 // Push
+void qq_reset_token_cache(void);
 void retry_enqueue(const sms_record_t *rec);
 void retry_tick(void);
 int  retry_pending_count(void);

@@ -1,4 +1,5 @@
 #include "common.h"
+#include <ctype.h>
 
 static void append_status(char *sum, size_t sz, const char *ch, int ok, const char *detail) {
     size_t len = strlen(sum);
@@ -53,14 +54,30 @@ static void replace_tpl(const char *tpl, const sms_record_t *rec, int json_mode,
 }
 
 
+static void memzero_volatile(void *p, size_t n) {
+    volatile unsigned char *vp = (volatile unsigned char *)p;
+    while (n--) *vp++ = 0;
+}
+
+static int str_contains_ci(const char *hay, const char *needle) {
+    if (!hay || !needle || !*needle) return 0;
+    size_t nlen = strlen(needle);
+    for (; *hay; hay++) {
+        if (strncasecmp(hay, needle, nlen) == 0) return 1;
+    }
+    return 0;
+}
+
 // QQ Bot C2C/Group plain text rejects unwhitelisted URLs (code 40054005).
 // Insert UTF-8 ZWSP (E2 80 8B) after "://" and "." inside URL-like tokens.
 static void sanitize_qq_urls(const char *in, char *out, size_t outsz) {
     size_t pos = 0;
     const char *p = in;
+    if (!out || outsz == 0) return;
     while (*p && pos + 8 < outsz) {
         if (strncasecmp(p, "http://", 7) == 0 || strncasecmp(p, "https://", 8) == 0 || strncasecmp(p, "www.", 4) == 0) {
-            while (*p && *p != ' ' && *p != '\n' && *p != '\r' && *p != '\t' && *p != '<' && *p != '>' && *p != '(' && *p != ')' && pos + 8 < outsz) {
+            while (*p && !isspace((unsigned char)*p) &&
+                   *p != '<' && *p != '>' && *p != '(' && *p != ')' && pos + 8 < outsz) {
                 if (strncmp(p, "://", 3) == 0) {
                     memcpy(out + pos, ":\xE2\x80\x8B//", 6);
                     pos += 6; p += 3;
@@ -68,51 +85,282 @@ static void sanitize_qq_urls(const char *in, char *out, size_t outsz) {
                     memcpy(out + pos, ".\xE2\x80\x8B", 4);
                     pos += 4; p++;
                 } else {
-                    out[pos++] = *p++;
+                    unsigned char c = (unsigned char)*p;
+                    size_t clen = (c < 0x80) ? 1 : ((c & 0xE0) == 0xC0 ? 2 : ((c & 0xF0) == 0xE0 ? 3 : ((c & 0xF8) == 0xF0 ? 4 : 1)));
+                    if (pos + clen + 1 >= outsz) break;
+                    for (size_t k = 0; k < clen && *p; k++) out[pos++] = *p++;
                 }
             }
         } else {
-            out[pos++] = *p++;
+            unsigned char c = (unsigned char)*p;
+            size_t clen = (c < 0x80) ? 1 : ((c & 0xE0) == 0xC0 ? 2 : ((c & 0xF0) == 0xE0 ? 3 : ((c & 0xF8) == 0xF0 ? 4 : 1)));
+            if (pos + clen + 1 >= outsz) break;
+            for (size_t k = 0; k < clen && *p; k++) out[pos++] = *p++;
         }
     }
     out[pos] = '\0';
 }
 
+static int qq_has_md_block(const char *s, size_t len) {
+    size_t i = 0;
+    while (i < len) {
+        while (i < len && (s[i] == ' ' || s[i] == '\t')) i++;
+        if (i < len) {
+            if (s[i] == '#' || s[i] == '>' || s[i] == '|') return 1;
+            if (i + 2 < len && ((s[i] == '`' && s[i+1] == '`' && s[i+2] == '`') ||
+                                (s[i] == '~' && s[i+1] == '~' && s[i+2] == '~'))) return 1;
+            if (i + 1 < len && (s[i] == '-' || s[i] == '*' || s[i] == '+') &&
+                (s[i+1] == ' ' || s[i+1] == '\t')) return 1;
+            if (isdigit((unsigned char)s[i])) {
+                size_t j = i;
+                while (j < len && isdigit((unsigned char)s[j])) j++;
+                if (j + 1 < len && s[j] == '.' && (s[j+1] == ' ' || s[j+1] == '\t')) return 1;
+            }
+        }
+        while (i < len && s[i] != '\n') i++;
+        if (i < len && s[i] == '\n') i++;
+    }
+    return 0;
+}
+
+static void format_qq_markdown(const char *title, const char *body, char *out, size_t outsz) {
+    size_t pos = 0;
+    if (!out || outsz == 0) return;
+    out[0] = '\0';
+    while (title && isspace((unsigned char)*title)) title++;
+    size_t tlen = title ? strlen(title) : 0;
+    while (tlen > 0 && isspace((unsigned char)title[tlen - 1])) tlen--;
+
+    if (tlen > 0) {
+        int w = snprintf(out + pos, outsz - pos, "### %.*s", (int)tlen, title);
+        if (w > 0) pos += ((size_t)w < outsz - pos) ? (size_t)w : (outsz - pos - 1);
+    }
+    if (!body || !*body) return;
+
+    const char *sep = strstr(body, "\n\n");
+    size_t head_len = sep ? (size_t)(sep - body) : strlen(body);
+    const char *rest = sep ? (sep + 2) : NULL;
+
+    if (head_len > 0) {
+        if (pos > 0 && pos + 2 < outsz) { out[pos++] = '\n'; out[pos++] = '\n'; }
+        int plain_head = !qq_has_md_block(body, head_len);
+        for (size_t i = 0; i < head_len && pos + 4 < outsz; i++) {
+            if (plain_head && body[i] == '\n') {
+                out[pos++] = ' '; out[pos++] = ' '; out[pos++] = '\n';
+            } else {
+                out[pos++] = body[i];
+            }
+        }
+        out[pos] = '\0';
+    }
+    if (rest && *rest && pos + 2 < outsz) {
+        if (pos > 0) { out[pos++] = '\n'; out[pos++] = '\n'; }
+        snprintf(out + pos, outsz - pos, "%s", rest);
+    }
+}
+
 static pthread_mutex_t g_qq_mtx = PTHREAD_MUTEX_INITIALIZER;
 static char g_qq_tok[256] = "";
 static char g_qq_tok_appid[64] = "";
-static long g_qq_tok_exp = 0;
+static char g_qq_tok_secret[128] = "";
+static long g_qq_tok_refresh_at = 0;
+static unsigned long g_qq_gen = 0;
+static unsigned long g_qq_tok_gen = 0;
+static unsigned long g_qq_reset_epoch = 0;
 
-static int qq_get_token(const app_config_t *cfg, int force, char *tok, size_t toksz, char *err, size_t errsz) {
-    long now = mono_sec();
+void qq_reset_token_cache(void) {
     pthread_mutex_lock(&g_qq_mtx);
-    if (!force && g_qq_tok[0] && strcmp(g_qq_tok_appid, cfg->qq_app_id) == 0 && now < g_qq_tok_exp - 60) {
+    memzero_volatile(g_qq_tok, sizeof(g_qq_tok));
+    memzero_volatile(g_qq_tok_appid, sizeof(g_qq_tok_appid));
+    memzero_volatile(g_qq_tok_secret, sizeof(g_qq_tok_secret));
+    g_qq_tok_refresh_at = 0;
+    g_qq_tok_gen = 0;
+    g_qq_gen++;
+    g_qq_reset_epoch++;
+    pthread_mutex_unlock(&g_qq_mtx);
+}
+
+static int qq_get_token(const app_config_t *cfg, const char *failed_token,
+                        char *tok, size_t toksz, char *err, size_t errsz) {
+    long now = mono_sec();
+    unsigned long gen = 0, epoch = 0;
+    pthread_mutex_lock(&g_qq_mtx);
+    int cred_match = (g_qq_tok[0] != '\0' &&
+                      strcmp(g_qq_tok_appid, cfg->qq_app_id) == 0 &&
+                      strcmp(g_qq_tok_secret, cfg->qq_app_secret) == 0);
+    if (failed_token && failed_token[0]) {
+        if (cred_match && strcmp(g_qq_tok, failed_token) != 0 && now < g_qq_tok_refresh_at) {
+            snprintf(tok, toksz, "%s", g_qq_tok);
+            pthread_mutex_unlock(&g_qq_mtx);
+            return 0;
+        }
+        if (cred_match && strcmp(g_qq_tok, failed_token) == 0) {
+            memzero_volatile(g_qq_tok, sizeof(g_qq_tok));
+            g_qq_tok_refresh_at = 0;
+        }
+    } else if (cred_match && now < g_qq_tok_refresh_at) {
         snprintf(tok, toksz, "%s", g_qq_tok);
         pthread_mutex_unlock(&g_qq_mtx);
         return 0;
     }
+    gen = ++g_qq_gen;
+    epoch = g_qq_reset_epoch;
     pthread_mutex_unlock(&g_qq_mtx);
+
     char e_id[128], e_sec[256], body[512], resp[1024];
     json_escape(cfg->qq_app_id, e_id, sizeof(e_id));
     json_escape(cfg->qq_app_secret, e_sec, sizeof(e_sec));
     snprintf(body, sizeof(body), "{\"appId\":\"%s\",\"clientSecret\":\"%s\"}", e_id, e_sec);
     int hc = 0;
     int r = http_request("POST", "https://api.bot.qq.com/app/getAppAccessToken",
-                         NULL, "application/json", body, &hc, resp, sizeof(resp));
+                         "Accept: application/json\r\n", "application/json", body, &hc, resp, sizeof(resp));
+    memzero_volatile(e_sec, sizeof(e_sec));
+    memzero_volatile(body, sizeof(body));
+
     char newtok[256] = "";
-    if (r == 0 && json_get_str(resp, "access_token", newtok, sizeof(newtok)) == 0 && newtok[0]) {
-        int ttl = json_get_int(resp, "expires_in", 7200);
-        if (ttl < 60) ttl = 60;
-        pthread_mutex_lock(&g_qq_mtx);
-        snprintf(g_qq_tok, sizeof(g_qq_tok), "%s", newtok);
-        snprintf(g_qq_tok_appid, sizeof(g_qq_tok_appid), "%s", cfg->qq_app_id);
-        g_qq_tok_exp = mono_sec() + ttl;
-        pthread_mutex_unlock(&g_qq_mtx);
-        snprintf(tok, toksz, "%s", newtok);
-        return 0;
+    if (r == 0 && json_get_str(resp, "access_token", newtok, sizeof(newtok)) == 0) {
+        char *s = newtok;
+        while (*s && isspace((unsigned char)*s)) s++;
+        size_t sl = strlen(s);
+        while (sl > 0 && isspace((unsigned char)s[sl - 1])) s[--sl] = '\0';
+        if (sl > 0) {
+            int ttl = 7200;
+            if (json_get_strict_int(resp, "expires_in", &ttl) != 0 || ttl <= 0) ttl = 7200;
+            if (ttl < 10) ttl = 10;
+            long margin = ttl / 2;
+            if (margin > 60) margin = 60;
+            long refresh_at = mono_sec() + ttl - margin;
+
+            pthread_mutex_lock(&g_qq_mtx);
+            if (g_qq_reset_epoch == epoch && (!g_qq_tok[0] || g_qq_tok_gen <= gen)) {
+                snprintf(g_qq_tok, sizeof(g_qq_tok), "%s", s);
+                snprintf(g_qq_tok_appid, sizeof(g_qq_tok_appid), "%s", cfg->qq_app_id);
+                snprintf(g_qq_tok_secret, sizeof(g_qq_tok_secret), "%s", cfg->qq_app_secret);
+                g_qq_tok_refresh_at = refresh_at;
+                g_qq_tok_gen = gen;
+            }
+            pthread_mutex_unlock(&g_qq_mtx);
+            snprintf(tok, toksz, "%s", s);
+            return 0;
+        }
     }
-    snprintf(err, errsz, "token HTTP %d %.60s", hc, resp);
+    char emsg[128] = "";
+    if (json_get_str(resp, "message", emsg, sizeof(emsg)) != 0) {
+        json_get_str(resp, "msg", emsg, sizeof(emsg));
+    }
+    if (emsg[0]) snprintf(err, errsz, "token HTTP %d %s", hc, emsg);
+    else snprintf(err, errsz, "token HTTP %d %.60s", hc, resp);
     return -1;
+}
+
+typedef struct {
+    int ok;
+    int http_code;
+    int has_code;
+    int qq_code;
+    int auth_failed;
+    char err[160];
+} qq_res_t;
+
+static void qq_parse_msg_result(int http_ok, int http_code, const char *resp, qq_res_t *out) {
+    memset(out, 0, sizeof(*out));
+    out->http_code = http_code;
+    const char *p = resp ? resp : "";
+    while (*p && isspace((unsigned char)*p)) p++;
+    if (!*p) {
+        out->ok = http_ok ? 1 : 0;
+        if (!out->ok) snprintf(out->err, sizeof(out->err), "HTTP %d", http_code);
+        return;
+    }
+    if (*p != '{') {
+        out->ok = 0;
+        if (http_ok) snprintf(out->err, sizeof(out->err), "invalid json response");
+        else snprintf(out->err, sizeof(out->err), "HTTP %d %.80s", http_code, p);
+        return;
+    }
+
+    static const char *code_keys[] = { "code", "errcode", "err_code", "StatusCode", NULL };
+    int parsed_code = 0;
+    int found_int_code = 0;
+    int found_bad_code = 0;
+    for (int i = 0; code_keys[i]; i++) {
+        if (json_get_strict_int(p, code_keys[i], &parsed_code) == 0) {
+            found_int_code = 1;
+            break;
+        }
+        // Detect non-integer / boolean code values (e.g. "code":false/true or "code":"ERR")
+        char sbuf[32] = "";
+        if ((json_get_str(p, code_keys[i], sbuf, sizeof(sbuf)) == 0 && sbuf[0]) ||
+            json_is_bool(p, code_keys[i], NULL)) {
+            found_bad_code = 1;
+            break;
+        }
+    }
+
+    int ok_val = 1;
+    int ok_false = (json_is_bool(p, "ok", &ok_val) && ok_val == 0);
+    int code_ok = !found_bad_code && (!found_int_code || parsed_code == 0 || parsed_code == 200);
+    if (found_int_code) {
+        out->has_code = 1;
+        out->qq_code = parsed_code;
+    }
+    if (http_ok && !ok_false && code_ok) {
+        out->ok = 1;
+        return;
+    }
+
+    out->ok = 0;
+    out->auth_failed = (http_code == 401 ||
+                        (found_int_code && (parsed_code == 11244 || parsed_code == 11281 || parsed_code == 11282)));
+    char msg[128] = "";
+    static const char *msg_keys[] = { "msg", "errmsg", "description", "errorDescription", "message", NULL };
+    for (int i = 0; msg_keys[i]; i++) {
+        if (json_get_str(p, msg_keys[i], msg, sizeof(msg)) == 0 && msg[0]) break;
+    }
+    if (found_int_code && msg[0]) {
+        snprintf(out->err, sizeof(out->err), "HTTP %d code=%d %.90s", http_code, parsed_code, msg);
+    } else if (found_int_code) {
+        snprintf(out->err, sizeof(out->err), "HTTP %d code=%d", http_code, parsed_code);
+    } else if (msg[0]) {
+        snprintf(out->err, sizeof(out->err), "HTTP %d %.100s", http_code, msg);
+    } else {
+        snprintf(out->err, sizeof(out->err), "HTTP %d %.80s", http_code, p);
+    }
+}
+
+static int qq_can_fallback_markdown(const qq_res_t *r) {
+    if (r->auth_failed || r->http_code <= 0 || r->http_code == 429 || r->http_code >= 500) return 0;
+    if (r->has_code && r->qq_code == 40054008) return 1;
+    if (r->http_code == 400 || r->http_code == 403) {
+        if (str_contains_ci(r->err, "markdown") ||
+            str_contains_ci(r->err, "msg_type") ||
+            str_contains_ci(r->err, "not allowed") ||
+            str_contains_ci(r->err, "no permission") ||
+            strstr(r->err, "无权限") != NULL ||
+            strstr(r->err, "不支持") != NULL) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void qq_post_with_auth(const app_config_t *cfg, const char *url, const char *body, qq_res_t *res) {
+    char tok[256] = "", failed_tok[256] = "", resp[1024] = "";
+    memset(res, 0, sizeof(*res));
+    for (int attempt = 0; attempt < 2; attempt++) {
+        if (qq_get_token(cfg, failed_tok[0] ? failed_tok : NULL, tok, sizeof(tok), res->err, sizeof(res->err)) != 0) {
+            res->ok = 0;
+            res->auth_failed = 1;
+            return;
+        }
+        char hdr[340];
+        snprintf(hdr, sizeof(hdr), "Accept: application/json\r\nAuthorization: QQBot %s\r\n", tok);
+        int hc = 0;
+        int r = http_request("POST", url, hdr, "application/json", body, &hc, resp, sizeof(resp));
+        qq_parse_msg_result(r == 0, hc, resp, res);
+        if (res->ok || !res->auth_failed || attempt > 0) return;
+        snprintf(failed_tok, sizeof(failed_tok), "%s", tok);
+    }
 }
 
 void push_sms_all(const app_config_t *cfg, const sms_record_t *rec,
@@ -146,7 +394,7 @@ void push_sms_all(const app_config_t *cfg, const sms_record_t *rec,
     // 0. QQ Official Bot (q.qq.com)
     if ((!only_channel && cfg->qq_enabled) || (only_channel && strcmp(only_channel, "qqbot") == 0)) {
         any = 1;
-        char tok[256] = "", err[160] = "";
+        char err[160] = "";
         int ok = 0;
         if (!cfg->qq_app_id[0] || !cfg->qq_app_secret[0] || !cfg->qq_target[0]) {
             snprintf(err, sizeof(err), "请填 AppID/Secret/Target");
@@ -162,22 +410,40 @@ void push_sms_all(const app_config_t *cfg, const sms_record_t *rec,
             else snprintf(url, sizeof(url), "%s/v2/users/%s/messages", base, tgt_enc);
 
             char raw_msg[3072], safe_msg[3584], j_qq[4608], body[5120];
-            snprintf(raw_msg, sizeof(raw_msg), "%s\n%s", title, full_text);
-            if (is_v2) sanitize_qq_urls(raw_msg, safe_msg, sizeof(safe_msg));
-            else snprintf(safe_msg, sizeof(safe_msg), "%s", raw_msg);
-            json_escape(safe_msg, j_qq, sizeof(j_qq));
-            if (is_v2) snprintf(body, sizeof(body), "{\"msg_type\":0,\"content\":\"%s\"}", j_qq);
-            else snprintf(body, sizeof(body), "{\"content\":\"%s\"}", j_qq);
+            if (title[0] && full_text[0]) snprintf(raw_msg, sizeof(raw_msg), "%s\n%s", title, full_text);
+            else snprintf(raw_msg, sizeof(raw_msg), "%s", title[0] ? title : full_text);
 
-            for (int attempt = 0; attempt < 2; attempt++) {
-                if (qq_get_token(cfg, attempt > 0, tok, sizeof(tok), err, sizeof(err)) != 0) break;
-                char hdr[320];
-                snprintf(hdr, sizeof(hdr), "Authorization: QQBot %s\r\n", tok);
-                int r = http_request("POST", url, hdr, "application/json", body, &http_code, resp, sizeof(resp));
-                int qq_code = json_get_int(resp, "code", 0);
-                if (r == 0 && (qq_code == 0 || qq_code == 200)) { ok = 1; break; }
-                snprintf(err, sizeof(err), "HTTP %d %.80s", http_code, resp);
-                if (http_code != 401 && !strstr(resp, "11244") && !strstr(resp, "11281") && !strstr(resp, "11282")) break;
+            qq_res_t qr;
+            if (is_v2 && cfg->qq_markdown) {
+                format_qq_markdown(title, full_text, safe_msg, sizeof(safe_msg));
+                json_escape(safe_msg, j_qq, sizeof(j_qq));
+                snprintf(body, sizeof(body), "{\"msg_type\":2,\"markdown\":{\"content\":\"%s\"}}", j_qq);
+                qq_post_with_auth(cfg, url, body, &qr);
+                if (!qr.ok && qq_can_fallback_markdown(&qr)) {
+                    qq_res_t pr;
+                    sanitize_qq_urls(raw_msg, safe_msg, sizeof(safe_msg));
+                    json_escape(safe_msg, j_qq, sizeof(j_qq));
+                    snprintf(body, sizeof(body), "{\"msg_type\":0,\"content\":\"%s\"}", j_qq);
+                    qq_post_with_auth(cfg, url, body, &pr);
+                    if (pr.ok) {
+                        ok = 1;
+                    } else {
+                        snprintf(err, sizeof(err), "md:%s; plain:%s", qr.err, pr.err);
+                    }
+                } else if (qr.ok) {
+                    ok = 1;
+                } else {
+                    snprintf(err, sizeof(err), "%s", qr.err);
+                }
+            } else {
+                if (is_v2) sanitize_qq_urls(raw_msg, safe_msg, sizeof(safe_msg));
+                else snprintf(safe_msg, sizeof(safe_msg), "%s", raw_msg);
+                json_escape(safe_msg, j_qq, sizeof(j_qq));
+                if (is_v2) snprintf(body, sizeof(body), "{\"msg_type\":0,\"content\":\"%s\"}", j_qq);
+                else snprintf(body, sizeof(body), "{\"content\":\"%s\"}", j_qq);
+                qq_post_with_auth(cfg, url, body, &qr);
+                if (qr.ok) ok = 1;
+                else snprintf(err, sizeof(err), "%s", qr.err);
             }
         }
         append_status(summary, sumsz, "QQBot", ok, err);
@@ -344,22 +610,33 @@ void push_sms_all(const app_config_t *cfg, const sms_record_t *rec,
     if ((!only_channel && cfg->webhook_enabled) || (only_channel && strcmp(only_channel, "webhook") == 0)) {
         any = 1;
         char url[1024], body[4608], hdr[320] = "";
+        int bad_hdr = 0;
         replace_tpl(cfg->webhook_url, rec, 0, url, sizeof(url));
         const char *m = (cfg->webhook_method[0] && strcasecmp(cfg->webhook_method, "GET") == 0) ? "GET" : "POST";
         if (cfg->webhook_header[0]) {
-            snprintf(hdr, sizeof(hdr), "%s\r\n", cfg->webhook_header);
+            const char *colon = strchr(cfg->webhook_header, ':');
+            if (!colon || colon == cfg->webhook_header) bad_hdr = 1;
+            for (const char *hp = cfg->webhook_header; *hp && !bad_hdr; hp++) {
+                unsigned char hc_c = (unsigned char)*hp;
+                if (hc_c < 0x20 || hc_c == 0x7F) bad_hdr = 1;
+            }
+            if (!bad_hdr) snprintf(hdr, sizeof(hdr), "%s\r\n", cfg->webhook_header);
         }
-        int r;
-        if (strcmp(m, "GET") == 0) {
+        int r = -1;
+        if (bad_hdr) {
+            http_code = 0;
+        } else if (strcmp(m, "GET") == 0) {
             r = http_request("GET", url, hdr, NULL, NULL, &http_code, resp, sizeof(resp));
         } else {
             replace_tpl(cfg->webhook_body, rec, 1, body, sizeof(body));
             r = http_request("POST", url, hdr, "application/json; charset=utf-8", body,
                              &http_code, resp, sizeof(resp));
         }
-        char detail[64]; snprintf(detail, sizeof(detail), "HTTP %d", http_code);
+        char detail[64];
+        if (bad_hdr) snprintf(detail, sizeof(detail), "invalid header");
+        else snprintf(detail, sizeof(detail), "HTTP %d", http_code);
         append_status(summary, sumsz, "Webhook", r == 0, detail);
-        log_msg("Push Webhook -> %s (HTTP %d)", r == 0 ? "OK" : "FAIL", http_code);
+        log_msg("Push Webhook -> %s (%s)", r == 0 ? "OK" : "FAIL", detail);
     }
 
     if (!any) snprintf(summary, sumsz, "未启用推送渠道");
@@ -369,6 +646,7 @@ void push_sms_all(const app_config_t *cfg, const sms_record_t *rec,
 #define MAX_RETRY_Q 16
 typedef struct {
     int active;
+    unsigned long gen;
     sms_record_t rec;
     int attempts;
     long next_try_mono;
@@ -377,6 +655,7 @@ typedef struct {
 
 static pthread_mutex_t g_retry_mtx = PTHREAD_MUTEX_INITIALIZER;
 static retry_item_t g_retry_q[MAX_RETRY_Q];
+static unsigned long g_retry_gen = 0;
 
 static const struct { const char *label; const char *key; } g_ch_map[] = {
     { "QQBot:FAIL",    "qqbot"    },
@@ -420,6 +699,7 @@ void retry_enqueue(const sms_record_t *rec) {
         }
     }
     g_retry_q[slot].active = 1;
+    g_retry_q[slot].gen = ++g_retry_gen;
     g_retry_q[slot].rec = *rec;
     g_retry_q[slot].attempts = 0;
     g_retry_q[slot].next_try_mono = mono_sec() + 30;
@@ -472,7 +752,7 @@ void retry_tick(void) {
 
     char final_status[256];
     pthread_mutex_lock(&g_retry_mtx);
-    if (!g_retry_q[idx].active || g_retry_q[idx].rec.id != item.rec.id) {
+    if (!g_retry_q[idx].active || g_retry_q[idx].rec.id != item.rec.id || g_retry_q[idx].gen != item.gen) {
         pthread_mutex_unlock(&g_retry_mtx);
         return;
     }

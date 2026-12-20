@@ -57,7 +57,7 @@ int sntp_sync_time(void) {
                     stv.tv_sec = (time_t)(secs - 2208988800U);
                     stv.tv_usec = 0;
                     settimeofday(&stv, NULL);
-                    g_time_synced = 1;
+                    time_synced_set(1);
                     close(fd);
                     freeaddrinfo(res);
                     log_msg("SNTP synced from %s (epoch=%ld)", servers[i], (long)stv.tv_sec);
@@ -202,8 +202,41 @@ static int conn_read(conn_t *c, char *buf, size_t len) {
     }
 }
 
+static int has_ctl_or_angle(const char *s, int forbid_angle) {
+    if (!s) return 1;
+    for (; *s; s++) {
+        unsigned char c = (unsigned char)*s;
+        if (c < 0x20 || c == 0x7F) return 1;
+        if (forbid_angle && (c == '<' || c == '>')) return 1;
+    }
+    return 0;
+}
+
+static int header_is_chunked(const char *hdrs) {
+    const char *p = hdrs;
+    while (p && *p) {
+        const char *eol = strstr(p, "\r\n");
+        size_t len = eol ? (size_t)(eol - p) : strlen(p);
+        if (len >= 18 && strncasecmp(p, "Transfer-Encoding:", 18) == 0) {
+            const char *v = p + 18;
+            const char *vend = p + len;
+            while (v < vend) {
+                while (v < vend && (*v == ' ' || *v == '\t' || *v == ',')) v++;
+                const char *ts = v;
+                while (v < vend && *v != ',' && *v != ';' && *v != ' ' && *v != '\t') v++;
+                if ((size_t)(v - ts) == 7 && strncasecmp(ts, "chunked", 7) == 0) return 1;
+                while (v < vend && *v != ',') v++;
+            }
+        }
+        if (!eol) break;
+        p = eol + 2;
+    }
+    return 0;
+}
+
 static int parse_url(const char *url, int *is_https, char *host, size_t hsz,
                      int *port, char *path, size_t psz) {
+    if (!url || has_ctl_or_angle(url, 0)) return -1;
     if (strncmp(url, "https://", 8) == 0) { *is_https = 1; url += 8; *port = 443; }
     else if (strncmp(url, "http://", 7) == 0) { *is_https = 0; url += 7; *port = 80; }
     else return -1;
@@ -257,6 +290,10 @@ int http_request(const char *method, const char *url, const char *extra_headers,
     }
 
     size_t blen = body ? strlen(body) : 0;
+    int send_cl = (blen > 0 || strcmp(method, "POST") == 0 || strcmp(method, "PUT") == 0);
+    char cl_hdr[64] = "";
+    if (send_cl) snprintf(cl_hdr, sizeof(cl_hdr), "Content-Length: %zu\r\n", blen);
+
     char *req = malloc(8192);
     char *raw = malloc(8192);
     if (!req || !raw) { free(req); free(raw); conn_close(&c); return -1; }
@@ -267,15 +304,16 @@ int http_request(const char *method, const char *url, const char *extra_headers,
         "Connection: close\r\n"
         "%s%s%s"
         "%s"
-        "Content-Length: %zu\r\n\r\n",
+        "%s\r\n",
         method, path, host,
         (content_type && *content_type) ? "Content-Type: " : "",
         (content_type && *content_type) ? content_type : "",
         (content_type && *content_type) ? "\r\n" : "",
         (extra_headers && *extra_headers) ? extra_headers : "",
-        blen);
+        cl_hdr);
 
-    if (conn_write_all(&c, req, (size_t)rlen) != 0 ||
+    if (rlen < 0 || rlen >= 8192 ||
+        conn_write_all(&c, req, (size_t)rlen) != 0 ||
         (blen > 0 && conn_write_all(&c, body, blen) != 0)) {
         snprintf(resp, respsz, "write failed");
         free(req); free(raw); conn_close(&c);
@@ -308,13 +346,16 @@ int http_request(const char *method, const char *url, const char *extra_headers,
     char *b = strstr(raw, "\r\n\r\n");
     if (b) {
         *b = '\0';
-        int is_chunked = (strstr(raw, "chunked") != NULL || strstr(raw, "Chunked") != NULL);
+        int is_chunked = header_is_chunked(raw);
         const char *p = b + 4;
         if (is_chunked && respsz > 0) {
             size_t outp = 0;
             while (*p && outp + 1 < respsz) {
-                unsigned long clen = strtoul(p, NULL, 16);
-                const char *crlf = strstr(p, "\r\n");
+                while (*p == ' ' || *p == '\t') p++;
+                if (!isxdigit((unsigned char)*p)) break;
+                char *endp = NULL;
+                unsigned long clen = strtoul(p, &endp, 16);
+                const char *crlf = strstr(endp ? endp : p, "\r\n");
                 if (!crlf || clen == 0) break;
                 p = crlf + 2;
                 size_t avail = strlen(p);
@@ -375,6 +416,10 @@ int smtp_send_mail(const char *host, int port, const char *user, const char *pas
                    char *errbuf, size_t errsz) {
     if (!host || !*host || !user || !*user || !pass || !*pass || !to || !*to) {
         snprintf(errbuf, errsz, "SMTP config incomplete");
+        return -1;
+    }
+    if (has_ctl_or_angle(host, 0) || has_ctl_or_angle(user, 1) || has_ctl_or_angle(to, 1)) {
+        snprintf(errbuf, errsz, "SMTP invalid characters");
         return -1;
     }
     if (port <= 0) port = 465;
@@ -521,31 +566,62 @@ static int b64_val(unsigned char c) {
     return -1;
 }
 
+static void memzero_v(void *p, size_t n) {
+    volatile unsigned char *vp = (volatile unsigned char *)p;
+    while (n--) *vp++ = 0;
+}
+
 static int b64_decode(const char *in, unsigned char *out, size_t maxout) {
     size_t pos = 0;
     int vals[4];
     int n = 0;
+    int pad_cnt = 0;
     for (; *in; in++) {
-        if (*in == '=' || isspace((unsigned char)*in)) continue;
+        if (isspace((unsigned char)*in)) continue;
+        if (*in == '=') {
+            pad_cnt++;
+            if (pad_cnt > 2) return -1;
+            continue;
+        }
+        if (pad_cnt > 0) return -1;
         int v = b64_val((unsigned char)*in);
-        if (v < 0) continue;
+        if (v < 0) return -1;
         vals[n++] = v;
         if (n == 4) {
-            if (pos + 3 > maxout) break;
+            if (pos + 3 > maxout) return -1;
             out[pos++] = (unsigned char)((vals[0] << 2) | (vals[1] >> 4));
             out[pos++] = (unsigned char)(((vals[1] & 0xF) << 4) | (vals[2] >> 2));
             out[pos++] = (unsigned char)(((vals[2] & 0x3) << 6) | vals[3]);
             n = 0;
         }
     }
-    if (n >= 2 && pos < maxout) out[pos++] = (unsigned char)((vals[0] << 2) | (vals[1] >> 4));
-    if (n >= 3 && pos < maxout) out[pos++] = (unsigned char)(((vals[1] & 0xF) << 4) | (vals[2] >> 2));
+    if (n == 1) return -1;
+    if (pad_cnt > 0 && (n == 0 || n + pad_cnt != 4)) return -1;
+    if (n == 2) {
+        if ((vals[1] & 0x0F) != 0) return -1;
+        if (pos >= maxout) return -1;
+        out[pos++] = (unsigned char)((vals[0] << 2) | (vals[1] >> 4));
+    } else if (n == 3) {
+        if ((vals[2] & 0x03) != 0) return -1;
+        if (pos + 2 > maxout) return -1;
+        out[pos++] = (unsigned char)((vals[0] << 2) | (vals[1] >> 4));
+        out[pos++] = (unsigned char)(((vals[1] & 0xF) << 4) | (vals[2] >> 2));
+    }
     return (int)pos;
 }
 
 static unsigned char g_bind_key[32];
 static char g_bind_task_id[128] = "";
 static pthread_mutex_t g_bind_mtx = PTHREAD_MUTEX_INITIALIZER;
+
+static void clear_bind_if_match(const char *tid) {
+    pthread_mutex_lock(&g_bind_mtx);
+    if (tid && strcmp(g_bind_task_id, tid) == 0) {
+        memzero_v(g_bind_key, sizeof(g_bind_key));
+        g_bind_task_id[0] = '\0';
+    }
+    pthread_mutex_unlock(&g_bind_mtx);
+}
 
 int qq_bind_start(char *out_json, size_t outsz) {
     unsigned char key[32];
@@ -565,11 +641,21 @@ int qq_bind_start(char *out_json, size_t outsz) {
     int r = http_request("POST", "https://q.qq.com/lite/create_bind_task",
                          "Accept: application/json\r\n", "application/json", req,
                          &hc, resp, sizeof(resp));
+    memzero_v(key64, sizeof(key64));
+    memzero_v(req, sizeof(req));
+
     char tid[128] = "";
-    int rc = json_get_int(resp, "retcode", -1);
-    if (r != 0 || rc != 0 || json_get_str(resp, "task_id", tid, sizeof(tid)) != 0 || !tid[0]) {
-        char er[256];
-        json_escape(resp, er, sizeof(er));
+    int rc = -1;
+    int rc_ok = (json_get_strict_int(resp, "retcode", &rc) == 0 && rc == 0);
+    const char *data_obj = rc_ok ? json_find_key_top(resp, "data") : NULL;
+    if (r != 0 || !rc_ok || !data_obj || json_get_str(data_obj, "task_id", tid, sizeof(tid)) != 0 || !tid[0]) {
+        memzero_v(key, sizeof(key));
+        char emsg[128] = "", er[256];
+        if (json_get_str(resp, "msg", emsg, sizeof(emsg)) == 0 && emsg[0]) {
+            json_escape(emsg, er, sizeof(er));
+        } else {
+            json_escape(resp, er, sizeof(er));
+        }
         snprintf(out_json, outsz, "{\"ok\":false,\"error\":\"HTTP %d %s\"}", hc, er);
         return -1;
     }
@@ -578,6 +664,7 @@ int qq_bind_start(char *out_json, size_t outsz) {
     memcpy(g_bind_key, key, 32);
     snprintf(g_bind_task_id, sizeof(g_bind_task_id), "%s", tid);
     pthread_mutex_unlock(&g_bind_mtx);
+    memzero_v(key, sizeof(key));
 
     char tid_enc[256], url[512], e_url[768], e_tid[256];
     url_encode(tid, tid_enc, sizeof(tid_enc));
@@ -598,48 +685,58 @@ int qq_bind_poll(char *out_json, size_t outsz) {
     pthread_mutex_unlock(&g_bind_mtx);
 
     if (!tid[0]) {
+        memzero_v(key, sizeof(key));
         snprintf(out_json, outsz, "{\"ok\":false,\"error\":\"no active bind task\"}");
         return -1;
     }
-    char req[256], resp[2048];
-    snprintf(req, sizeof(req), "{\"task_id\":\"%s\"}", tid);
+    char e_tid[256], req[320], resp[2048];
+    json_escape(tid, e_tid, sizeof(e_tid));
+    snprintf(req, sizeof(req), "{\"task_id\":\"%s\"}", e_tid);
     int hc = 0;
     int r = http_request("POST", "https://q.qq.com/lite/poll_bind_result",
                          "Accept: application/json\r\n", "application/json", req,
                          &hc, resp, sizeof(resp));
-    int rc = json_get_int(resp, "retcode", -1);
-    if (r != 0 || rc != 0) {
-        char er[256];
-        json_escape(resp, er, sizeof(er));
+    int rc = -1;
+    int rc_ok = (json_get_strict_int(resp, "retcode", &rc) == 0 && rc == 0);
+    if (r != 0 || !rc_ok) {
+        memzero_v(key, sizeof(key));
+        char emsg[128] = "", er[256];
+        if (json_get_str(resp, "msg", emsg, sizeof(emsg)) == 0 && emsg[0]) {
+            json_escape(emsg, er, sizeof(er));
+        } else {
+            json_escape(resp, er, sizeof(er));
+        }
         snprintf(out_json, outsz, "{\"ok\":false,\"error\":\"HTTP %d %s\"}", hc, er);
         return -1;
     }
 
-    int st = json_get_int(resp, "status", 0);
+    const char *data_obj = json_find_key_top(resp, "data");
+    int st = 0;
+    if (!data_obj || json_get_strict_int(data_obj, "status", &st) != 0) st = 0;
     if (st != 2) {
-        if (st == 3) {
-            pthread_mutex_lock(&g_bind_mtx);
-            memset(g_bind_key, 0, sizeof(g_bind_key));
-            g_bind_task_id[0] = '\0';
-            pthread_mutex_unlock(&g_bind_mtx);
-        }
+        memzero_v(key, sizeof(key));
+        if (st == 3) clear_bind_if_match(tid);
         snprintf(out_json, outsz, "{\"ok\":true,\"status\":%d}", st);
         return 0;
     }
 
     char appid[64] = "", enc_sec[512] = "", openid[128] = "";
-    json_get_str(resp, "bot_appid", appid, sizeof(appid));
-    json_get_str(resp, "bot_encrypt_secret", enc_sec, sizeof(enc_sec));
-    json_get_str(resp, "user_openid", openid, sizeof(openid));
+    json_get_str(data_obj, "bot_appid", appid, sizeof(appid));
+    json_get_str(data_obj, "bot_encrypt_secret", enc_sec, sizeof(enc_sec));
+    json_get_str(data_obj, "user_openid", openid, sizeof(openid));
 
     unsigned char raw[384], plain[256];
-    int rawlen = b64_decode(enc_sec, raw, sizeof(raw));
+    int rawlen = (appid[0] && enc_sec[0]) ? b64_decode(enc_sec, raw, sizeof(raw)) : -1;
     if (rawlen <= 28) {
-        snprintf(out_json, outsz, "{\"ok\":false,\"error\":\"encrypted secret too short\"}");
+        memzero_v(key, sizeof(key));
+        clear_bind_if_match(tid);
+        snprintf(out_json, outsz, "{\"ok\":false,\"error\":\"encrypted secret invalid or too short\"}");
         return -1;
     }
     size_t ct_len = (size_t)(rawlen - 28);
     if (ct_len >= sizeof(plain)) {
+        memzero_v(key, sizeof(key));
+        clear_bind_if_match(tid);
         snprintf(out_json, outsz, "{\"ok\":false,\"error\":\"secret too long\"}");
         return -1;
     }
@@ -652,7 +749,10 @@ int qq_bind_poll(char *out_json, size_t outsz) {
                                       raw + 12 + ct_len, 16, raw + 12, plain);
     }
     mbedtls_gcm_free(&gcm);
+    memzero_v(key, sizeof(key));
     if (dr != 0) {
+        memzero_v(plain, sizeof(plain));
+        clear_bind_if_match(tid);
         snprintf(out_json, outsz, "{\"ok\":false,\"error\":\"AES-GCM decrypt failed (%d)\"}", dr);
         return -1;
     }
@@ -662,13 +762,12 @@ int qq_bind_poll(char *out_json, size_t outsz) {
     json_escape(appid, e_id, sizeof(e_id));
     json_escape((const char *)plain, e_sec, sizeof(e_sec));
     json_escape(openid, e_oid, sizeof(e_oid));
+    memzero_v(plain, sizeof(plain));
     snprintf(out_json, outsz,
              "{\"ok\":true,\"status\":2,\"app_id\":\"%s\",\"app_secret\":\"%s\",\"user_openid\":\"%s\"}",
              e_id, e_sec, e_oid);
-    pthread_mutex_lock(&g_bind_mtx);
-    memset(g_bind_key, 0, sizeof(g_bind_key));
-    g_bind_task_id[0] = '\0';
-    pthread_mutex_unlock(&g_bind_mtx);
+    memzero_v(e_sec, sizeof(e_sec));
+    clear_bind_if_match(tid);
     log_msg("QQ QR bind COMPLETED: app_id=%s, openid=%s", appid, openid);
     return 0;
 }

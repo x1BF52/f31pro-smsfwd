@@ -4,9 +4,27 @@ import re, gzip, pathlib
 here = pathlib.Path(__file__).resolve().parent
 html = (here / "web_ui.html").read_text(encoding="utf-8").replace("\r\n", "\n")
 qr_src = (here / "qr-matrix.mjs").read_text(encoding="utf-8")
+def strip_line_comment(line: str) -> str:
+    in_q = ""
+    esc = False
+    for i, ch in enumerate(line):
+        if in_q:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == in_q:
+                in_q = ""
+        else:
+            if ch in ("'", '"', "`"):
+                in_q = ch
+            elif ch == "/" and i + 1 < len(line) and line[i + 1] == "/":
+                return line[:i]
+    return line
+
 qr_lines = []
 for line in qr_src.splitlines():
-    line = re.sub(r"//.*$", "", line).strip()
+    line = strip_line_comment(line).strip()
     if not line:
         continue
     line = re.sub(r"^export\s+function\s+", "function ", line)

@@ -266,7 +266,10 @@ pre{background:#0f172a;color:#e2e8f0;padding:11px;border-radius:9px;overflow:aut
         <div class="ch-body">
           <div class="row mb" style="justify-content:space-between">
             <button class="btn pri sm" id="btnQqQr" onclick="startQqQr()">一键手机 QQ 扫码绑定</button>
-            <label style="font-size:12.5px;display:flex;align-items:center;gap:5px;cursor:pointer"><input type="checkbox" id="c_qq_sandbox"> 使用沙箱环境</label>
+            <div class="row" style="gap:12px">
+              <label style="font-size:12.5px;display:flex;align-items:center;gap:5px;cursor:pointer"><input type="checkbox" id="c_qq_markdown"> Markdown（无权限自动降级）</label>
+              <label style="font-size:12.5px;display:flex;align-items:center;gap:5px;cursor:pointer"><input type="checkbox" id="c_qq_sandbox"> 沙箱环境</label>
+            </div>
           </div>
           <div id="qqQrBox" style="display:none;text-align:center;padding:12px;margin-bottom:10px;background:var(--card);border:1px dashed var(--pri);border-radius:10px">
             <div id="qqQrSvg" style="display:inline-block;background:#fff;padding:8px;border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,.08)"></div>
@@ -464,7 +467,7 @@ pre{background:#0f172a;color:#e2e8f0;padding:11px;border-radius:9px;overflow:aut
         <div class="ch-h" onclick="toggleCh(this)">
           <div class="ch-l"><span class="ch-arr">▶</span><div class="ch-meta">
             <div class="ch-name">自定义 Webhook</div>
-            <div class="ch-sub">可接 NapCat / OneBot / Server酱 / 自建接口</div>
+            <div class="ch-sub">可接 qqbot-push / NapCat / OneBot / Server酱 / 自建接口</div>
           </div></div>
           <div class="ch-r" onclick="event.stopPropagation()">
             <button class="btn xs" onclick="testPush('webhook',this)">测试</button>
@@ -623,7 +626,7 @@ pre{background:#0f172a;color:#e2e8f0;padding:11px;border-radius:9px;overflow:aut
 const $=id=>document.getElementById(id);
 const STR_K=['qq_app_id','qq_app_secret','qq_scene','qq_target','wifi_ssid','wifi_psk','plmn_lock','device_name','smtp_host','smtp_user','smtp_pass','smtp_to','bark_url','ntfy_url','ntfy_token','dingtalk_url','dingtalk_secret','wecom_url','feishu_url','feishu_secret','tg_api','tg_token','tg_chat_id','pushplus_token','webhook_url','webhook_method','webhook_header','webhook_body'];
 const NUM_K=['poll_interval','smtp_port'];
-const CHK_K=['qq_enabled','qq_sandbox','ap_enabled','disable_mobile_data','delete_after_read','smtp_enabled','bark_enabled','ntfy_enabled','dingtalk_enabled','wecom_enabled','feishu_enabled','tg_enabled','pushplus_enabled','webhook_enabled'];
+const CHK_K=['qq_enabled','qq_sandbox','qq_markdown','ap_enabled','disable_mobile_data','delete_after_read','smtp_enabled','bark_enabled','ntfy_enabled','dingtalk_enabled','wecom_enabled','feishu_enabled','tg_enabled','pushplus_enabled','webhook_enabled'];
 const CH_ENABLED_K=['qq_enabled','smtp_enabled','bark_enabled','ntfy_enabled','dingtalk_enabled','wecom_enabled','feishu_enabled','tg_enabled','pushplus_enabled','webhook_enabled'];
 
 let _savedCfg=null, _dirty=false, _smsCache=[], _smsSig='', _logSig='', _wifiScan=[], _otpOnly=false, _authed=true, _firstCfgLoad=true;
@@ -670,12 +673,17 @@ async function doLogin(btn){
   try{
     const r=await fetch('/api/auth',{method:'POST',body:JSON.stringify({password:pw})});
     const d=await r.json();
-    if(r.ok&&d.ok){_authed=true;$('loginPw').value='';showAuth(false);initData()}
+    if(r.ok&&d.ok){
+      _authed=true;$('loginPw').value='';showAuth(false);
+      if(_dirty){Promise.all([loadStatus(),loadSms()]);toast('已重新登录，未保存的配置已保留')}
+      else{initData()}
+    }
     else{$('loginErr').textContent=d.error||'密码错误'}
   }catch(e){$('loginErr').textContent='连接失败'}
   finally{setBusy(btn,false)}
 }
 async function doLogout(){
+  stopQqQr();
   await fetch('/api/logout',{method:'POST'});
   _authed=false;showAuth(true);
 }
@@ -907,20 +915,34 @@ async function saveCfg(btn,silent){
   try{
     const o=readFormCfg();
     const r=await api('/api/config',{method:'POST',body:JSON.stringify(o)});
+    if(!r||r.ok===false){
+      if(!silent)toast((r&&r.msg)||'保存失败');
+      return false;
+    }
     await loadCfg();
     if(!silent)toast(r.msg||'配置已保存并生效');
     loadStatus();
     return true;
   }catch(e){
-    toast('保存失败');return false;
+    if(!silent&&e.message!=='AUTH_REQUIRED')toast('保存失败');
+    return false;
   }finally{setBusy(btn,false)}
 }
 
+function qqErrorHint(msg){
+  const t=String(msg||''),l=t.toLowerCase();
+  if(t.includes('请求的资源不存在')||t.includes('11255')||t.includes('40011028'))return '提示：target(OpenID) 可能不属于当前机器人，请重新扫码绑定';
+  if(t.includes('白名单')||t.includes('11253')||l.includes('not in whitelist'))return '提示：请到 q.qq.com「开发设置 → IP 白名单」添加本机公网出口 IP';
+  if(t.includes('40054005'))return '提示：文本含未白名单 URL（已内置防拦截，请检查特殊链接）';
+  if(t.includes('40054008'))return '提示：当前机器人无原生 Markdown 权限，建议关闭 Markdown 开关';
+  return '';
+}
 function showChRes(ch,ok,msg){
   const el=$('res_'+(ch||'all'));
   if(!el){toast(msg);return}
+  const hint=(!ok&&(ch==='qqbot'||String(msg||'').includes('QQBot:FAIL')))?qqErrorHint(msg):'';
   el.className='ch-res '+(ok?'ok':'err');
-  el.innerHTML=`<span>${ok?'✓':'✕'} ${esc(msg)}</span><button class='btn xs' style='border:none;background:transparent;color:inherit' onclick="this.parentElement.className='ch-res'">×</button>`;
+  el.innerHTML=`<span>${ok?'✓':'✕'} ${esc(msg)}${hint?'<br><small style="opacity:.85">'+esc(hint)+'</small>':''}</span><button class='btn xs' style='border:none;background:transparent;color:inherit' onclick="this.parentElement.className='ch-res'">×</button>`;
   const card=el.closest('.ch');
   if(card&&!card.classList.contains('open'))card.classList.add('open');
 }
@@ -1020,15 +1042,18 @@ document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLower
 /*__QR_MATRIX_JS__*/
 let _qqT=null, _qqGen=0;
 function renderQrSvg(txt){
-  const m=qrMatrix(txt),n=m.length,p=2,sz=n+p*2;let d='';
+  const m=qrMatrix(txt),n=m.length,p=4,sz=n+p*2;let d='';
   for(let r=0;r<n;r++)for(let c=0;c<n;c++)if(m[r][c])d+=`M${c+p},${r+p}h1v1h-1z`;
-  return `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ${sz} ${sz}' width='196' height='196'><rect width='100%' height='100%' fill='#fff'/><path d='${d}' fill='#000'/></svg>`;
+  return `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ${sz} ${sz}' width='204' height='204'><rect width='100%' height='100%' fill='#fff'/><path d='${d}' fill='#000'/></svg>`;
 }
-function stopQqQr(){_qqGen++;clearInterval(_qqT);_qqT=null;$('qqQrBox').style.display='none'}
-async function startQqQr(){
-  stopQqQr();
-  const gen=++_qqGen;
-  const deadline=Date.now()+180000;
+function stopQqQr(){_qqGen++;clearTimeout(_qqT);_qqT=null;$('qqQrBox').style.display='none'}
+async function startQqQr(state){
+  const s=state||{deadline:Date.now()+300000,expired:0};
+  if(!state)stopQqQr();
+  else{clearTimeout(_qqT);_qqT=null}
+  const gen=state?state.gen:++_qqGen;
+  s.gen=gen;
+  if(Date.now()>=s.deadline){stopQqQr();toast('扫码超时已取消，需要时请重新点击绑定');return}
   $('qqQrBox').style.display='block';
   $('qqQrSvg').innerHTML='';
   $('qqQrMsg').textContent='正在向 q.qq.com 申请绑定二维码...';
@@ -1039,29 +1064,59 @@ async function startQqQr(){
     $('qqQrSvg').innerHTML=renderQrSvg(r.url);
     $('qqQrLink').href=r.url;
     $('qqQrMsg').textContent='请使用手机 QQ 扫码绑定（每 2 秒自动检测）';
-    _qqT=setInterval(async()=>{
-      if(gen!==_qqGen){clearInterval(_qqT);return}
-      if(Date.now()>deadline){stopQqQr();toast('扫码超时已取消，需要时请重新点击绑定');return}
+    let errCnt=0;
+    const pollOnce=async()=>{
+      if(gen!==_qqGen)return;
+      if(Date.now()>=s.deadline){stopQqQr();toast('扫码超时已取消，需要时请重新点击绑定');return}
       try{
         const p=await api('/api/qq/bind/poll');
-        if(gen!==_qqGen||!p.ok)return;
+        if(gen!==_qqGen)return;
+        if(Date.now()>=s.deadline){stopQqQr();toast('扫码超时已取消，需要时请重新点击绑定');return}
+        if(!p.ok)throw new Error(p.error||'poll failed');
+        errCnt=0;
         if(p.status===2){
           stopQqQr();
+          const doneGen=_qqGen;
           $('c_qq_app_id').value=p.app_id||'';
           $('c_qq_app_secret').value=p.app_secret||'';
           $('c_qq_scene').value='c2c';
           $('c_qq_target').value=p.user_openid||'';
           $('c_qq_enabled').checked=true;
           onChToggle($('c_qq_enabled'));
-          await saveCfg(null,true);
-          showChRes('qqbot',true,'扫码绑定成功并已自动保存！点击上方「测试」验证收消息');
-          toast('QQ 官方机器人绑定成功！');
-        }else if(p.status===3){
-          $('qqQrMsg').textContent='二维码已过期，正在自动刷新...';
-          startQqQr();
+          const saved=await saveCfg(null,true);
+          if(_qqGen!==doneGen)return;
+          if(saved){
+            showChRes('qqbot',true,'扫码绑定成功并已自动保存！点击上方「测试」验证收消息');
+            toast('QQ 官方机器人绑定成功！');
+          }else{
+            showChRes('qqbot',false,'扫码成功，但自动保存失败，请点击下方「保存并生效」');
+            toast('扫码成功，但保存失败，请手动保存');
+          }
+          return;
         }
-      }catch(e){if(e.message==='AUTH_REQUIRED')stopQqQr()}
-    },2000);
+        if(p.status===3){
+          s.expired++;
+          if(s.expired>5){stopQqQr();toast('二维码已连续过期过多，请重新点击绑定');return}
+          $('qqQrMsg').textContent=`二维码已过期，正在自动刷新（${s.expired}/5）...`;
+          startQqQr(s);
+          return;
+        }
+        const left=s.deadline-Date.now();
+        if(left<=0){stopQqQr();toast('扫码超时已取消，需要时请重新点击绑定');return}
+        _qqT=setTimeout(pollOnce,Math.min(2000,left));
+      }catch(e){
+        if(gen!==_qqGen)return;
+        if(e.message==='AUTH_REQUIRED'){stopQqQr();return}
+        errCnt++;
+        if(errCnt>=10){$('qqQrMsg').textContent='轮询连续失败过多: '+e.message+'，请点击刷新重试';return}
+        const delay=Math.min(2000*(1<<(errCnt-1)),30000);
+        const left=s.deadline-Date.now();
+        if(left<=0){stopQqQr();toast('扫码超时已取消，需要时请重新点击绑定');return}
+        $('qqQrMsg').textContent=`检测异常（${errCnt}/10），${Math.ceil(Math.min(delay,left)/1000)} 秒后重试...`;
+        _qqT=setTimeout(pollOnce,Math.min(delay,left));
+      }
+    };
+    _qqT=setTimeout(pollOnce,2000);
   }catch(e){if(gen===_qqGen)$('qqQrMsg').textContent='请求失败: '+e.message}
 }
 
