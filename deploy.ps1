@@ -1,4 +1,4 @@
-param(
+﻿param(
   [string]$Adb = "",
   [string]$Serial = "",
   [switch]$NoStart
@@ -41,18 +41,19 @@ foreach ($sh in @("start.sh", "stop.sh", "global.sh", "dhcp.sh", "uninstall.sh")
 }
 
 Write-Host "[3/4] 设置权限、精简原厂 NV 并启用零改根分区自启钩子..." -ForegroundColor Cyan
-Run-Adb @("shell", '
-  chmod 755 /mnt/userdata/smsfwd/f31_smsd /mnt/userdata/smsfwd/wpa_supplicant /mnt/userdata/smsfwd/*.sh
-  killall tw_cloudc hostapd dnsmasq 2>/dev/null
-  ifconfig wlan0 down 2>/dev/null
-  nv set twcloud_enable=0
-  nv set tw_fota_dm=0
-  nv set dial_mode=manual_dial
-  nv set roam_setting_option=on
-  nv set path_sh=/mnt/userdata/smsfwd
-  nv save
-  sync
-')
+$setupCmd = @(
+  "chmod 755 /mnt/userdata/smsfwd/f31_smsd /mnt/userdata/smsfwd/wpa_supplicant /mnt/userdata/smsfwd/*.sh",
+  "killall tw_cloudc hostapd dnsmasq 2>/dev/null || true",
+  "ifconfig wlan0 down 2>/dev/null || true",
+  "nv set twcloud_enable=0",
+  "nv set tw_fota_dm=0",
+  "nv set dial_mode=manual_dial",
+  "nv set roam_setting_option=on",
+  "nv set path_sh=/mnt/userdata/smsfwd",
+  "nv save",
+  "sync"
+) -join "; "
+Run-Adb @("shell", $setupCmd)
 
 if (-not $NoStart) {
   Write-Host "[4/4] 启动 f31_smsd 并验证..." -ForegroundColor Cyan
