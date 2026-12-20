@@ -402,6 +402,7 @@ void config_to_json_ex(const app_config_t *c, char *out, size_t outsz, int inclu
     ADD_JINT("webhook_enabled", c->webhook_enabled);
     ADD_JSTR("webhook_url", c->webhook_url);
     ADD_JSTR("webhook_method", c->webhook_method);
+    ADD_JSTR("webhook_token", c->webhook_token);
     ADD_JSTR("webhook_header", c->webhook_header);
     ADD_JSTR("webhook_body", c->webhook_body);
     if (pos + 1 < outsz) { out[pos++] = '}'; out[pos] = '\0'; } else if (outsz >= 2) { out[outsz - 2] = '}'; out[outsz - 1] = '\0'; }
@@ -470,6 +471,7 @@ void config_from_json(const char *json, app_config_t *c) {
     c->webhook_enabled = json_get_int(json, "webhook_enabled", c->webhook_enabled);
     json_get_str(json, "webhook_url", c->webhook_url, sizeof(c->webhook_url));
     json_get_str(json, "webhook_method", c->webhook_method, sizeof(c->webhook_method));
+    json_get_str(json, "webhook_token", c->webhook_token, sizeof(c->webhook_token));
     json_get_str(json, "webhook_header", c->webhook_header, sizeof(c->webhook_header));
     json_get_str(json, "webhook_body", c->webhook_body, sizeof(c->webhook_body));
 }

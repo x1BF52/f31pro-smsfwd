@@ -475,14 +475,20 @@ pre{background:#0f172a;color:#e2e8f0;padding:11px;border-radius:9px;overflow:aut
           </div>
         </div>
         <div class="ch-body">
+          <div class="row mb" style="gap:6px">
+            <span style="font-size:12px;color:var(--mut)">快捷预设：</span>
+            <button type="button" class="chip" onclick="setWebhookQqPush()">qqbot-push 中转</button>
+          </div>
           <div class="g2">
-            <div class="fld"><label>请求 URL</label><input id="c_webhook_url" type="text" placeholder="https://example.com/hook"></div>
+            <div class="fld"><label>请求 URL</label><input id="c_webhook_url" type="text" placeholder="https://push.example.com/push"></div>
             <div class="fld"><label>方法</label><select id="c_webhook_method"><option value="POST">POST (JSON)</option><option value="GET">GET</option></select></div>
-            <div class="fld"><label>额外请求头（如 Authorization: Bearer xxx）</label><input id="c_webhook_header" type="text"></div>
+            <div class="fld"><label>Bearer Token（可选，自动加 Authorization: Bearer）</label><div class="pw-wrap"><input id="c_webhook_token" type="password" placeholder="留空则不发送 Bearer 头"><button type="button" class="pw-eye" onclick="togglePw(this)">显</button></div></div>
+            <div class="fld"><label>额外请求头（可选，如 X-Push-Token: xxx）</label><input id="c_webhook_header" type="text" placeholder="与 Bearer 二选一"></div>
           </div>
           <div class="fld">
             <label>POST Body 模板（点击插入变量）</label>
             <div class="row mb" style="gap:5px">
+              <button type="button" class="chip" onclick="insVar('{{title}}')">{{title}}</button>
               <button type="button" class="chip" onclick="insVar('{{sender}}')">{{sender}}</button>
               <button type="button" class="chip" onclick="insVar('{{code}}')">{{code}}</button>
               <button type="button" class="chip" onclick="insVar('{{content}}')">{{content}}</button>
@@ -624,7 +630,7 @@ pre{background:#0f172a;color:#e2e8f0;padding:11px;border-radius:9px;overflow:aut
 
 <script>
 const $=id=>document.getElementById(id);
-const STR_K=['qq_app_id','qq_app_secret','qq_scene','qq_target','wifi_ssid','wifi_psk','plmn_lock','device_name','smtp_host','smtp_user','smtp_pass','smtp_to','bark_url','ntfy_url','ntfy_token','dingtalk_url','dingtalk_secret','wecom_url','feishu_url','feishu_secret','tg_api','tg_token','tg_chat_id','pushplus_token','webhook_url','webhook_method','webhook_header','webhook_body'];
+const STR_K=['qq_app_id','qq_app_secret','qq_scene','qq_target','wifi_ssid','wifi_psk','plmn_lock','device_name','smtp_host','smtp_user','smtp_pass','smtp_to','bark_url','ntfy_url','ntfy_token','dingtalk_url','dingtalk_secret','wecom_url','feishu_url','feishu_secret','tg_api','tg_token','tg_chat_id','pushplus_token','webhook_url','webhook_method','webhook_token','webhook_header','webhook_body'];
 const NUM_K=['poll_interval','smtp_port'];
 const CHK_K=['qq_enabled','qq_sandbox','qq_markdown','ap_enabled','disable_mobile_data','delete_after_read','smtp_enabled','bark_enabled','ntfy_enabled','dingtalk_enabled','wecom_enabled','feishu_enabled','tg_enabled','pushplus_enabled','webhook_enabled'];
 const CH_ENABLED_K=['qq_enabled','smtp_enabled','bark_enabled','ntfy_enabled','dingtalk_enabled','wecom_enabled','feishu_enabled','tg_enabled','pushplus_enabled','webhook_enabled'];
@@ -854,6 +860,12 @@ function updateChSummary(){
   $('t_ch').textContent=n+'/'+CH_ENABLED_K.length;
 }
 function setSmtp(h,p){$('c_smtp_host').value=h;$('c_smtp_port').value=p;markDirty();toast('已填入 '+h+':'+p)}
+function setWebhookQqPush(){
+  $('c_webhook_method').value='POST';
+  $('c_webhook_body').value='{"title":"{{title}}","body":"发件人: {{sender}}\\n本机号: {{phone}}\\n时间: {{time}}\\n\\n{{content}}"}';
+  markDirty();
+  toast('已填入 qqbot-push 模板，再填 URL 和 Bearer Token 即可');
+}
 function genNtfy(){
   const a=new Uint8Array(6);crypto.getRandomValues(a);
   const hex=[...a].map(b=>b.toString(16).padStart(2,'0')).join('');

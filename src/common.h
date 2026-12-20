@@ -77,8 +77,9 @@ typedef struct {
     int  webhook_enabled;
     char webhook_url[384];
     char webhook_method[16];  // POST or GET
+    char webhook_token[256];  // optional Bearer token (sends Authorization: Bearer <token>)
     char webhook_header[256]; // optional "Key: Value"
-    char webhook_body[1024];  // template with {{sender}} {{content}} {{time}} {{phone}} {{code}}
+    char webhook_body[1024];  // template with {{title}} {{sender}} {{content}} {{time}} {{phone}} {{code}}
 } app_config_t;
 
 typedef struct {

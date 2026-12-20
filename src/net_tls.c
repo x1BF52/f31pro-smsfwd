@@ -297,15 +297,27 @@ int http_request(const char *method, const char *url, const char *extra_headers,
     char *req = malloc(8192);
     char *raw = malloc(8192);
     if (!req || !raw) { free(req); free(raw); conn_close(&c); return -1; }
+    int has_accept = 0;
+    if (extra_headers && *extra_headers) {
+        const char *hp = extra_headers;
+        while (*hp) {
+            if (strncasecmp(hp, "Accept:", 7) == 0) { has_accept = 1; break; }
+            const char *nl = strchr(hp, '\n');
+            if (!nl) break;
+            hp = nl + 1;
+        }
+    }
     int rlen = snprintf(req, 8192,
         "%s %s HTTP/1.1\r\n"
         "Host: %s\r\n"
-        "User-Agent: curl/8.0\r\n"
+        "User-Agent: Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36\r\n"
+        "%s"
         "Connection: close\r\n"
         "%s%s%s"
         "%s"
         "%s\r\n",
         method, path, host,
+        has_accept ? "" : "Accept: */*\r\n",
         (content_type && *content_type) ? "Content-Type: " : "",
         (content_type && *content_type) ? content_type : "",
         (content_type && *content_type) ? "\r\n" : "",

@@ -14,16 +14,18 @@ static void append_status(char *sum, size_t sz, const char *ch, int ok, const ch
     }
 }
 
-static void replace_tpl(const char *tpl, const sms_record_t *rec, int json_mode,
+static void replace_tpl(const char *tpl, const sms_record_t *rec, const char *title, int json_mode,
                         char *out, size_t outsz) {
-    char es_sender[256], es_content[3072], es_time[64], es_phone[128], es_code[32];
+    char es_title[512], es_sender[256], es_content[3072], es_time[64], es_phone[128], es_code[32];
     if (json_mode) {
+        json_escape(title ? title : "", es_title, sizeof(es_title));
         json_escape(rec->sender, es_sender, sizeof(es_sender));
         json_escape(rec->content, es_content, sizeof(es_content));
         json_escape(rec->timestamp, es_time, sizeof(es_time));
         json_escape(rec->phone, es_phone, sizeof(es_phone));
         json_escape(rec->code, es_code, sizeof(es_code));
     } else {
+        url_encode(title ? title : "", es_title, sizeof(es_title));
         url_encode(rec->sender, es_sender, sizeof(es_sender));
         url_encode(rec->content, es_content, sizeof(es_content));
         url_encode(rec->timestamp, es_time, sizeof(es_time));
@@ -35,7 +37,8 @@ static void replace_tpl(const char *tpl, const sms_record_t *rec, int json_mode,
     for (const char *p = tpl; *p && pos + 1 < outsz; ) {
         const char *rep = NULL;
         size_t adv = 0;
-        if (strncmp(p, "{{sender}}", 10) == 0) { rep = es_sender; adv = 10; }
+        if (strncmp(p, "{{title}}", 9) == 0) { rep = es_title; adv = 9; }
+        else if (strncmp(p, "{{sender}}", 10) == 0) { rep = es_sender; adv = 10; }
         else if (strncmp(p, "{{content}}", 11) == 0) { rep = es_content; adv = 11; }
         else if (strncmp(p, "{{time}}", 8) == 0) { rep = es_time; adv = 8; }
         else if (strncmp(p, "{{phone}}", 9) == 0) { rep = es_phone; adv = 9; }
@@ -609,18 +612,30 @@ void push_sms_all(const app_config_t *cfg, const sms_record_t *rec,
     // 9. Custom Webhook
     if ((!only_channel && cfg->webhook_enabled) || (only_channel && strcmp(only_channel, "webhook") == 0)) {
         any = 1;
-        char url[1024], body[4608], hdr[320] = "";
+        char url[1024], body[4608], hdr[640] = "";
         int bad_hdr = 0;
-        replace_tpl(cfg->webhook_url, rec, 0, url, sizeof(url));
+        replace_tpl(cfg->webhook_url, rec, title, 0, url, sizeof(url));
         const char *m = (cfg->webhook_method[0] && strcasecmp(cfg->webhook_method, "GET") == 0) ? "GET" : "POST";
-        if (cfg->webhook_header[0]) {
+        if (cfg->webhook_token[0]) {
+            for (const char *tp = cfg->webhook_token; *tp && !bad_hdr; tp++) {
+                unsigned char tc = (unsigned char)*tp;
+                if (tc < 0x20 || tc == 0x7F) bad_hdr = 1;
+            }
+            if (!bad_hdr) {
+                snprintf(hdr, sizeof(hdr), "Authorization: Bearer %s\r\n", cfg->webhook_token);
+            }
+        }
+        if (!bad_hdr && cfg->webhook_header[0]) {
             const char *colon = strchr(cfg->webhook_header, ':');
             if (!colon || colon == cfg->webhook_header) bad_hdr = 1;
             for (const char *hp = cfg->webhook_header; *hp && !bad_hdr; hp++) {
                 unsigned char hc_c = (unsigned char)*hp;
                 if (hc_c < 0x20 || hc_c == 0x7F) bad_hdr = 1;
             }
-            if (!bad_hdr) snprintf(hdr, sizeof(hdr), "%s\r\n", cfg->webhook_header);
+            if (!bad_hdr) {
+                size_t hl = strlen(hdr);
+                snprintf(hdr + hl, sizeof(hdr) - hl, "%s\r\n", cfg->webhook_header);
+            }
         }
         int r = -1;
         if (bad_hdr) {
@@ -628,12 +643,13 @@ void push_sms_all(const app_config_t *cfg, const sms_record_t *rec,
         } else if (strcmp(m, "GET") == 0) {
             r = http_request("GET", url, hdr, NULL, NULL, &http_code, resp, sizeof(resp));
         } else {
-            replace_tpl(cfg->webhook_body, rec, 1, body, sizeof(body));
+            replace_tpl(cfg->webhook_body, rec, title, 1, body, sizeof(body));
             r = http_request("POST", url, hdr, "application/json; charset=utf-8", body,
                              &http_code, resp, sizeof(resp));
         }
-        char detail[64];
-        if (bad_hdr) snprintf(detail, sizeof(detail), "invalid header");
+        char detail[128];
+        if (bad_hdr) snprintf(detail, sizeof(detail), "invalid header/token");
+        else if (r != 0 && resp[0]) snprintf(detail, sizeof(detail), "HTTP %d %.60s", http_code, resp);
         else snprintf(detail, sizeof(detail), "HTTP %d", http_code);
         append_status(summary, sumsz, "Webhook", r == 0, detail);
         log_msg("Push Webhook -> %s (%s)", r == 0 ? "OK" : "FAIL", detail);
